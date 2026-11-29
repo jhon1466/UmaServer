@@ -129,14 +129,19 @@ def _ancestry_entry_from(uma: dict, position_id: int) -> dict:
     }
 
 
-def _real_ancestry(roster: list[dict], parent_1, parent_2) -> list | None:
+def _real_ancestry(roster: list[dict], parent_1, parent_2,
+                   fallback_ancestry: list | None = None) -> list | None:
     by_id = {c.get("trained_chara_id"): c for c in roster}
     parents = [(10, by_id.get(parent_1)), (20, by_id.get(parent_2))]
     if not any(p for _pos, p in parents):
         return None
+    fb_by_pos = {e.get("position_id"): e for e in (fallback_ancestry or ()) if isinstance(e, dict)}
     out = []
     for pos, parent in parents:
         if not parent:
+            for p_id in (pos, pos + 1, pos + 2):
+                if p_id in fb_by_pos:
+                    out.append(copy.deepcopy(fb_by_pos[p_id]))
             continue
         out.append(_ancestry_entry_from(parent, pos))
         gp = {e.get("position_id"): e for e in parent.get("succession_chara_array") or []}
@@ -146,6 +151,8 @@ def _real_ancestry(roster: list[dict], parent_1, parent_2) -> list | None:
                 entry = copy.deepcopy(g)
                 entry["position_id"] = pos + offset
                 out.append(entry)
+            elif (pos + offset) in fb_by_pos:
+                out.append(copy.deepcopy(fb_by_pos[pos + offset]))
     return out or None
 
 
@@ -465,12 +472,34 @@ def _load_starter_trained_chara(viewer_id) -> list[dict]:
     return template
 
 
+def _sanitize_roster_entry(rec: dict) -> bool:
+    if not isinstance(rec, dict):
+        return False
+    defaults = (
+        ("running_style", 1),
+        ("scenario_id", 1),
+        ("rarity", 3),
+        ("talent_level", 1),
+        ("single_mode_chara_id", 0),
+        ("route_id", 0),
+        ("arrive_route_race_id", 0),
+    )
+    changed = False
+    for key, fallback in defaults:
+        val = rec.get(key)
+        if val is None or (key in ("running_style", "scenario_id", "rarity", "talent_level") and not val):
+            rec[key] = fallback
+            changed = True
+    return changed
+
+
 def _get_or_seed_roster(viewer_id) -> list[dict]:
     full_state = state_store.get_state(viewer_id) or {}
     roster = full_state.get(ROSTER_KEY)
 
     if roster is not None and full_state.get(ROSTER_VERSION_KEY) == ROSTER_VERSION:
-        if any([_max_out_lineage_saddles(c) if _is_maxed(c) else _migrate_legacy_saddles(c)
+        if any([(_max_out_lineage_saddles(c) if _is_maxed(c) else _migrate_legacy_saddles(c))
+                | _sanitize_roster_entry(c)
                 for c in roster]):
             state_store.save_state(viewer_id, full_state)
         return roster
@@ -694,7 +723,7 @@ def build_trained_chara_from_career(viewer_id, career_state: dict, start_chara: 
     lineage_roster = roster
     if full_state is not None and full_state.get("career_parent_snapshot") is not None:
         lineage_roster = full_state["career_parent_snapshot"]
-    real = _real_ancestry(lineage_roster, parent_1, parent_2)
+    real = _real_ancestry(lineage_roster, parent_1, parent_2, fallback_ancestry=ancestry)
     if real:
         ancestry = real
     if factor_info_array:
@@ -705,7 +734,7 @@ def build_trained_chara_from_career(viewer_id, career_state: dict, start_chara: 
         "trained_chara_id": new_id,
         "owner_viewer_id": 0,
         "owner_trained_chara_id": 0,
-        "single_mode_chara_id": chara_info.get("single_mode_chara_id"),
+        "single_mode_chara_id": chara_info.get("single_mode_chara_id") or 0,
         "chara_seed": random.getrandbits(31),
         "card_id": chara_info.get("card_id"),
         "succession_trained_chara_id_1": parent_1,
@@ -719,9 +748,9 @@ def build_trained_chara_from_career(viewer_id, career_state: dict, start_chara: 
         "fans": fans,
         "rank_score": rank_score,
         "rank": _rank_for_score(rank_score),
-        "scenario_id": chara_info.get("scenario_id"),
-        "route_id": chara_info.get("route_id"),
-        "arrive_route_race_id": chara_info.get("arrive_route_race_id", 0),
+        "scenario_id": chara_info.get("scenario_id") or 1,
+        "route_id": chara_info.get("route_id") or 0,
+        "arrive_route_race_id": chara_info.get("arrive_route_race_id") or 0,
         "proper_ground_turf": chara_info.get("proper_ground_turf"),
         "proper_ground_dirt": chara_info.get("proper_ground_dirt"),
         "proper_running_style_nige": chara_info.get("proper_running_style_nige"),
@@ -733,13 +762,13 @@ def build_trained_chara_from_career(viewer_id, career_state: dict, start_chara: 
         "proper_distance_middle": chara_info.get("proper_distance_middle"),
         "proper_distance_long": chara_info.get("proper_distance_long"),
         "succession_num": _succession_num_for(roster, parent_1, parent_2),
-        "rarity": chara_info.get("rarity"),
+        "rarity": chara_info.get("rarity") or 3,
         "is_saved": 1,
         "is_locked": 0,
-        "talent_level": chara_info.get("talent_level"),
+        "talent_level": chara_info.get("talent_level") or 1,
         "race_cloth_id": dress_for_card(chara_info.get("card_id"), chara_info.get("chara_id", 0)),
         "chara_grade": _chara_grade_for(fans),
-        "running_style": chara_info.get("race_running_style"),
+        "running_style": chara_info.get("race_running_style") or 1,
         "nickname_id": 0,
         "wins": win_count,
         "register_time": now,

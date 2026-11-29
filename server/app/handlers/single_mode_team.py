@@ -9936,14 +9936,24 @@ def handle_factor_relottery_end(payload: dict) -> dict:
 
 
 def _apply_short_cut_state(viewer_id, response: dict) -> None:
-    full_state = state_store.get_state(viewer_id) or {}
-    if SHORT_CUT_KEY not in full_state:
-        return
-    value = int(full_state[SHORT_CUT_KEY] or 0)
     data = response.get("data") if isinstance(response, dict) else None
     if not isinstance(data, dict):
         return
-    for holder in (data, data.get("single_mode_load_common")):
+    holders = (data, data.get("single_mode_load_common"))
+    inspiration_main = any(
+        isinstance(ev, dict)
+        and (ev.get("event_id") in _INSPIRATION_MAIN_IDS
+             or ev.get("succession_event_info") is not None)
+        for holder in holders if isinstance(holder, dict)
+        for ev in (holder.get("unchecked_event_array") or ()))
+    full_state = state_store.get_state(viewer_id) or {}
+    if inspiration_main:
+        value = 0
+    elif SHORT_CUT_KEY in full_state:
+        value = int(full_state[SHORT_CUT_KEY] or 0)
+    else:
+        return
+    for holder in holders:
         if isinstance(holder, dict) and isinstance(holder.get("chara_info"), dict):
             holder["chara_info"]["short_cut_state"] = value
 

@@ -951,6 +951,15 @@ def _hidden_trainees():
     return cards - pack_cards - stocked_cards, charas - pack_charas - stocked_charas
 
 
+def _hidden_support_ids() -> set[int]:
+    hidden = known_ids() - visible_ids()
+    if not hidden:
+        return hidden
+    from . import master_data
+    stocked = {r[0] for r in master_data.query("SELECT id FROM support_card_data")}
+    return hidden - stocked
+
+
 def preflight(endpoint, payload):
     from . import state
     hidden_cards, hidden_charas = _hidden_trainees()
@@ -964,13 +973,14 @@ def preflight(endpoint, payload):
             log.warning("custom_support: %s refused (scenario outside the active pack)", endpoint)
             return False
     ids = known_ids()
+    hidden = _hidden_support_ids()
     full = state.get_state(payload.get("viewer_id")) or {}
     if endpoint.startswith("single_mode") and full.get("single_mode_team") and full.get("_custom_support_pack"):
         if not (payload.get("is_force_delete") is True and endpoint.endswith("/finish")):
             if full["_custom_support_pack"] != CURRENT_PACK.get():
                 career = full["single_mode_team"]
                 if (not CURRENT_PACK.get() or _refs(career, set(definitions())) or _trainee_refs(career, hidden_cards, hidden_charas)
-                        or _scenario_ref(career, hidden_scens) or _refs(career, known_ids() - visible_ids())):
+                        or _scenario_ref(career, hidden_scens) or _refs(career, hidden)):
                     log.warning("custom_support: %s refused (open career was started under pack %s; "
                                 "the active pack %s lacks something it uses)", endpoint,
                                 str(full["_custom_support_pack"])[:8], (CURRENT_PACK.get() or "none")[:8])
@@ -981,10 +991,9 @@ def preflight(endpoint, payload):
                 state.save_state(payload.get("viewer_id"), full)
     if not ids:
         return True
-    allowed = visible_ids()
     if payload.get("is_force_delete") is True and endpoint.endswith("/finish"):
         return True
-    if _refs(payload, ids - allowed):
+    if _refs(payload, hidden):
         log.warning("custom_support: %s refused (payload references a card outside the active pack)", endpoint)
         return False
     full = state.get_state(payload.get("viewer_id")) or {}
@@ -993,17 +1002,17 @@ def preflight(endpoint, payload):
         if k != "career_save_slots" and ("career" in k or "single_mode" in k) and _refs(v, ids):
             career = v
             break
-    if endpoint.split("/")[0].startswith("single_mode") and _refs(career, ids - allowed):
+    if endpoint.split("/")[0].startswith("single_mode") and _refs(career, hidden):
         log.warning("custom_support: %s refused (career holds a card outside the active pack)", endpoint)
         return False
     if endpoint.split("/")[0].startswith("single_mode") and _refs(career, ids) and full.get("_custom_support_pack") != CURRENT_PACK.get():
         log.warning("custom_support: %s refused (career pinned to pack %s, active %s)", endpoint,
                     str(full.get("_custom_support_pack"))[:8], CURRENT_PACK.get()[:8])
         return False
-    if endpoint == "support_card_deck/change_party" and ids - allowed:
+    if endpoint == "support_card_deck/change_party" and hidden:
         decks = full.get("support_card_deck_state") or []
         updates = {d.get("deck_id") for d in payload.get("support_card_deck_array", [])}
-        if any(d.get("deck_id") in updates and _refs(d, ids - allowed) for d in decks):
+        if any(d.get("deck_id") in updates and _refs(d, hidden) for d in decks):
             return False
     return True
 
@@ -1025,7 +1034,7 @@ def pin_career(endpoint, payload, response):
 
 
 def project(response):
-    hidden = known_ids() - visible_ids()
+    hidden = _hidden_support_ids()
     hidden_cards, hidden_charas = _hidden_trainees()
     hidden_scens = hidden_scenarios()
     if not hidden and not hidden_cards and not hidden_scens:
