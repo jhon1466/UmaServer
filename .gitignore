@@ -1,5 +1,5 @@
 # Entornos, compilaciones y archivos locales
-UmaPS.exe
+umaps-app.exe
 __pycache__/
 *.py[cod]
 .venv/
