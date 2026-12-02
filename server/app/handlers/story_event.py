@@ -408,9 +408,13 @@ def _point_rewards(full_state, event_id, viewer_id, summary):
 
 def _story_data(full_state, event_id):
     from .stories import STORY_STATE_KEY
-    cleared = (full_state.get(STORY_STATE_KEY) or {}).get("story_event_cleared", [])
+    cleared = set((full_state.get(STORY_STATE_KEY) or {}).get("story_event_cleared", []))
+    unlocked = _unlocked_stories(full_state, event_id) | cleared
     return [{"episode_id": r["id"], "state": int(r["id"] in cleared)}
-            for r in master_data.query("SELECT * FROM story_event_story_data WHERE story_event_id=? ORDER BY episode_index_id", (event_id,))]
+            for r in master_data.query(
+                "SELECT * FROM story_event_story_data WHERE story_event_id=? ORDER BY episode_index_id",
+                (event_id,))
+            if r["id"] in unlocked]
 
 
 def _unlocked_stories(full_state, event_id):

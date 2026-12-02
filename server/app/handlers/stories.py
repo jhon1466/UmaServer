@@ -305,8 +305,14 @@ def handle_story_event_story_clear(payload: dict) -> dict:
     summary = shop._empty_summary()
     reward_array = []
     if episode_id not in cleared:
+        now = patch._servertime()
         points = full_state.get("story_event_point", {}).get(str(row["story_event_id"]), 0)
-        if (row["start_date"] > patch._servertime() or points < row["need_point"]
+        ev = master_data.query_one(
+            "SELECT end_date FROM story_event_data WHERE story_event_id=?",
+            (row["story_event_id"],))
+        is_archived = bool(ev and ev["end_date"] and now > ev["end_date"])
+        if (row["start_date"] > now
+                or (not is_archived and points < row["need_point"])
                 or not _story_event_unlocked(row, cleared)):
             return _refuse()
         reward_array = _grant_reward(
