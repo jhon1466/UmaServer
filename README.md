@@ -106,4 +106,4 @@ npm ci
 npm run tauri:build
 ```
 
-El ejecutable se genera en `umaps-app/src-tauri/target/release/umaps-app.exe.exe`.
+El ejecutable se genera en `umaps-app/src-tauri/target/release/umaps-app.exe`.
