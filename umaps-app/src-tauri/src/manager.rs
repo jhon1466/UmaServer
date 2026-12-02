@@ -612,6 +612,46 @@ fn kill_port_processes(port: u16) {
     }
 }
 
+fn disable_redirect_cfg() {
+    let settings = load_settings();
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(ref g) = settings.game_dir {
+        if !g.trim().is_empty() {
+            dirs.push(PathBuf::from(g.trim()));
+        }
+    }
+    for reg in ["global", "jp"] {
+        if let Some(d) = detect_game_dir(reg) {
+            if !dirs.iter().any(|x| x == &d) {
+                dirs.push(d);
+            }
+        }
+    }
+    for game in dirs {
+        for target in [game.join("hachimi").join("redirect.cfg"), game.join("redirect.cfg")] {
+            if !target.is_file() {
+                continue;
+            }
+            if let Ok(text) = fs::read_to_string(&target) {
+                let mut out: Vec<String> = Vec::new();
+                let mut saw_enabled = false;
+                for line in text.lines() {
+                    if line.split('=').next().map(|k| k.trim()) == Some("enabled") {
+                        out.push("enabled=false".to_string());
+                        saw_enabled = true;
+                    } else {
+                        out.push(line.to_string());
+                    }
+                }
+                if !saw_enabled {
+                    out.insert(0, "enabled=false".to_string());
+                }
+                let _ = fs::write(&target, out.join("\n") + "\n");
+            }
+        }
+    }
+}
+
 pub fn shutdown(m: &Manager) {
     if let Ok(mut guard) = m.server.lock() {
         if let Some(mut child) = guard.take() {
@@ -630,6 +670,7 @@ pub fn shutdown(m: &Manager) {
             let _ = child.wait();
         }
     }
+    disable_redirect_cfg();
 }
 
 #[tauri::command]

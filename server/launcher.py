@@ -549,6 +549,17 @@ def start(region: str, info: dict, key: Path, cert: Path, reload: bool, admin: b
         code = server.wait()
     except KeyboardInterrupt:
         code = server.wait()  # Ctrl-C reached uvicorn too; let it save and exit
+    finally:
+        game = find_game(info)
+        if game:
+            for target_cfg in [game / "hachimi" / "redirect.cfg", game / "redirect.cfg"]:
+                if target_cfg.is_file():
+                    try:
+                        lines = [ln for ln in target_cfg.read_text(encoding="utf-8").splitlines()
+                                 if ln.split("=", 1)[0].strip() != "enabled"]
+                        target_cfg.write_text("\n".join(["enabled=false", *lines]) + "\n", encoding="utf-8")
+                    except Exception:
+                        pass
     sys.exit(code)
 
 
