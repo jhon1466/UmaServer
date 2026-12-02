@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import functools
-import time
+import datetime as dt
 
-from .. import master_data
+from .. import date_sync, master_data, patch
 from .. import state as state_store
 from . import bond, daily_races, registry, shop
 from ..result_codes import ResultCode, refuse
@@ -22,7 +22,7 @@ def _refuse(code: int = ResultCode.PARAM_ERROR) -> dict:
 
 
 def _now() -> str:
-    return time.strftime("%Y-%m-%d %H:%M:%S")
+    return dt.datetime.fromtimestamp(patch._servertime(), date_sync._tz()).strftime("%Y-%m-%d %H:%M:%S")
 
 
 @functools.lru_cache(maxsize=1)
@@ -84,7 +84,7 @@ def _state(full_state: dict, row) -> dict:
 
 
 def add_gauge(full_state: dict, kind: str) -> tuple[int, int] | None:
-    now_ts = int(time.time())
+    now_ts = int(patch._servertime())
     row = _active_row(now_ts)
     if row is None:
         return None
@@ -107,7 +107,7 @@ def gauge_info(full_state: dict, kind: str) -> dict | None:
 def handle_index(payload: dict) -> dict:
     viewer_id = payload["viewer_id"]
     full_state = state_store.get_state(viewer_id) or {}
-    now_ts = int(time.time())
+    now_ts = int(patch._servertime())
     row = _active_row(now_ts)
     if row is None:
         return _ok({"walking_gauge": 0, "today_walking_num": 0,
@@ -128,7 +128,7 @@ def handle_index(payload: dict) -> dict:
 
 def load_info(viewer_id) -> dict:
     full_state = state_store.get_state(viewer_id) or {}
-    now_ts = int(time.time())
+    now_ts = int(patch._servertime())
     row = _active_row(now_ts)
     if row is None:
         return {"walking_gauge": 0, "today_walking_num": 0,
@@ -151,7 +151,7 @@ def load_info(viewer_id) -> dict:
 def handle_go_walking(payload: dict) -> dict:
     viewer_id = payload["viewer_id"]
     full_state = state_store.get_state(viewer_id) or {}
-    now_ts = int(time.time())
+    now_ts = int(patch._servertime())
     row = _active_row(now_ts)
     if row is None:
         return _refuse(ResultCode.CAMPAIGN_WALKING_NOT_IN_TERM)
@@ -208,7 +208,7 @@ def _grant_reward(full_state: dict, reward, summary: dict) -> dict:
 def handle_check_result(payload: dict) -> dict:
     viewer_id = payload["viewer_id"]
     full_state = state_store.get_state(viewer_id) or {}
-    now_ts = int(time.time())
+    now_ts = int(patch._servertime())
     row = _active_row(now_ts)
     if row is None:
         return _refuse(ResultCode.CAMPAIGN_WALKING_NOT_IN_TERM)

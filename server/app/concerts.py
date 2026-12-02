@@ -5,9 +5,7 @@ import functools
 import json
 import logging
 import os
-import time
-
-from . import master_data, region
+from . import date_sync, master_data, patch, region
 
 log = logging.getLogger("uma-server")
 
@@ -41,11 +39,12 @@ def _release(music_id: int):
 
 def _available(music_id: int) -> bool:
     start = _release(int(music_id))
-    return start is not None and start <= time.time()
+    return start is not None and start <= patch._servertime()
 
 
 def _now() -> str:
-    return time.strftime("%Y-%m-%d %H:%M:%S")
+    import datetime as dt
+    return dt.datetime.fromtimestamp(patch._servertime(), date_sync._tz()).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def owned(full_state: dict) -> set:

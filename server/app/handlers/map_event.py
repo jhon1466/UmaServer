@@ -1,9 +1,7 @@
 
 from __future__ import annotations
 
-import time
-
-from .. import master_data
+from .. import master_data, patch
 from .. import state as state_store
 from . import registry, shop
 from ..result_codes import refuse
@@ -19,7 +17,7 @@ def _ok(data: dict) -> dict:
 
 
 def _active(now_ts: int | None = None):
-    now_ts = now_ts or int(time.time())
+    now_ts = now_ts if now_ts is not None else int(patch._servertime())
     for row in master_data.query("SELECT * FROM map_event_data"):
         if row["start_date"] <= now_ts <= row["end_date"]:
             return row
@@ -101,11 +99,12 @@ def load_info(viewer_id) -> dict | None:
         return None
     full_state = state_store.get_state(viewer_id) or {}
     st = _state(full_state, row)
-    s = _summary(row, st, int(time.time()), consume=False)
+    now_ts = int(patch._servertime())
+    s = _summary(row, st, now_ts, consume=False)
     s.pop("_enable")
     return {"event_id": row["event_id"], **s, "first_access_flag": st["first_access"],
             "map_point_exec_flag": int(st["gauge"] >= row["gauge_max"] and
-                                       _next_point(row, st, int(time.time())) is not None)}
+                                       _next_point(row, st, now_ts) is not None)}
 
 
 @registry.endpoint("map_event/index")
@@ -116,7 +115,7 @@ def handle_index(payload: dict) -> dict:
         return refuse()
     full_state = state_store.get_state(viewer_id) or {}
     st = _state(full_state, row)
-    s = _summary(row, st, int(time.time()), consume=True)
+    s = _summary(row, st, int(patch._servertime()), consume=True)
     st["first_access"] = st["login_update"] = 0
     state_store.save_state(viewer_id, full_state)
     return _ok({**{k: v for k, v in s.items() if k != "_enable"},
@@ -133,7 +132,7 @@ def handle_point_exec(payload: dict) -> dict:
         return refuse()
     full_state = state_store.get_state(viewer_id) or {}
     st = _state(full_state, row)
-    now_ts = int(time.time())
+    now_ts = int(patch._servertime())
     nxt = _next_point(row, st, now_ts)
     if nxt is None or nxt["map_point_id"] != payload.get("map_point_id") or st["gauge"] < row["gauge_max"]:
         return refuse()

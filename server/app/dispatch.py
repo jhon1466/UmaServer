@@ -264,19 +264,20 @@ def _scenario_ids() -> list:
 
 
 def _available_scenario_ids() -> list:
-    from . import custom_support
+    from . import custom_support, patch
     pack = custom_support.CURRENT_PACK.get()
-    if pack not in _scenario_ids_cache:
-        now = int(time.time())
+    now = patch._servertime()
+    key = (pack, now // 60)
+    if key not in _scenario_ids_cache:
         try:
             rows = master_data.query(
                 "SELECT id FROM single_mode_scenario "
                 "WHERE start_date <= ? AND end_date > ? ORDER BY id", (now, now))
-            _scenario_ids_cache[pack] = [r["id"] for r in rows]
+            _scenario_ids_cache[key] = [r["id"] for r in rows]
         except Exception:
             log.exception("could not read scenario list from master.mdb")
-            _scenario_ids_cache[pack] = []
-    return _scenario_ids_cache[pack]
+            _scenario_ids_cache[key] = []
+    return _scenario_ids_cache[key]
 
 
 def _apply_version_compat(endpoint: str, response: dict) -> dict:

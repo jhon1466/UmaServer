@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import time
 
-from .. import master_data
+from .. import master_data, patch
 from .idle_single_mode import _time_str
 
 log = logging.getLogger(__name__)
@@ -23,7 +23,7 @@ _RAFFLE_DRAW_VALUE = 3
 
 
 def _now(now=None) -> int:
-    return int(now if now is not None else time.time())
+    return int(now if now is not None else patch._servertime())
 
 
 def _row(campaign_id: int):

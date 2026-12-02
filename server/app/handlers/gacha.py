@@ -214,6 +214,10 @@ def _pick_tier(cands, rates):
     return tiers[keys[-1]]
 
 
+def _now_str() -> str:
+    return datetime.fromtimestamp(_servertime(), date_sync._tz()).strftime(_TIME_FORMAT)
+
+
 def _servertime() -> int:
     from .. import patch
     return patch._servertime()
@@ -377,7 +381,7 @@ def _grant(full_state: dict, banner: dict, card, new_charas: list) -> dict:
         cards = full_state.setdefault(collection.SUPPORT_CARD_KEY, [])
         owned = next((c for c in cards if c.get("support_card_id") == card_id), None)
         if owned is None:
-            now = datetime.now().strftime(_TIME_FORMAT)
+            now = _now_str()
             cards.append({"viewer_id": "<redacted>", "support_card_id": card_id, "exp": 0,
                           "limit_break_count": 0, "favorite_flag": 0, "stock": 0,
                           "possess_time": now, "create_time": now})
@@ -400,7 +404,7 @@ def _grant(full_state: dict, banner: dict, card, new_charas: list) -> dict:
     convert = 0
     if owned is None:
         cards.append({"card_id": card_id, "rarity": rarity, "talent_level": 1,
-                      "create_time": datetime.now().strftime(_TIME_FORMAT),
+                      "create_time": _now_str(),
                       "skill_data_array": []})
         cloth = full_state.setdefault("cloth_list_state", [])
         for dress in _card_dresses(card_id, rarity):
@@ -460,42 +464,36 @@ def handle_index(payload: dict) -> dict:
         "JOIN gacha_available a ON a.gacha_id = g.id ORDER BY g.id")]
     ids += [int(g) for g in _banner_config() if int(g) not in ids]
     ids = ids or [30110, 30111]
+    now = _servertime()
+    starts = {r["id"]: r["start_date"] or 0 for r in master_data.query("SELECT id, start_date FROM gacha_data")}
+    ends = {r["id"]: r["end_date"] or 0 for r in master_data.query("SELECT id, end_date FROM gacha_data")}
     if _odds_config() is not None or date_sync.pack_sync() or banner_lineup.pack_lineup():
-        windows = {r["id"]: (r["start_date"] or 0, r["end_date"] or 0)
-                   for r in master_data.query(
-                       "SELECT id, start_date, end_date FROM gacha_data")}
-        now = _servertime()
         kept = []
         for gid in ids:
             resolved = _resolve_odds(gid)
             on = resolved["on"] if resolved else None
             if on is False:
                 continue
-            if gid not in windows:
-                kept.append(gid)
-                continue
-            start, end = windows[gid]
             if on is True:
-                if _pinned(gid, end):
+                if gid not in ends or _pinned(gid, ends[gid]):
                     kept.append(gid)
                 continue
-            if start <= now and (not end or now <= end):
-                kept.append(gid)
+            kept.append(gid)
         ids = kept
-    starts = {r["id"]: r["start_date"] or 0 for r in master_data.query("SELECT id, start_date FROM gacha_data")}
-    now = _servertime()
-    ends = {r["id"]: r["end_date"] or 0 for r in master_data.query("SELECT id, end_date FROM gacha_data")}
     ids = [gid for gid in ids if starts.get(gid, 0) <= now or _pinned(gid, ends.get(gid, 0))]
     max_age = config.get("banner_max_age_days")
+    cutoff = None
     if max_age is not None:
         try:
-            cutoff = _servertime() - int(max_age) * 86400
+            cutoff = now - int(max_age) * 86400
         except (TypeError, ValueError):
             log.warning("client_config.json banner_max_age_days is not an integer; ignoring")
-        else:
-            ids = [gid for gid in ids
-                   if gid not in ends or not ends[gid] or ends[gid] >= cutoff
-                   or _pinned(gid, ends[gid])]
+    elif date_sync.pack_sync() or banner_lineup.pack_lineup():
+        cutoff = now
+    if cutoff is not None:
+        ids = [gid for gid in ids
+               if gid not in ends or not ends[gid] or ends[gid] >= cutoff
+               or _pinned(gid, ends[gid])]
     gated = _ticket_gated_banners()
     ids = [gid for gid in ids
           if gid not in gated or shop._item_count(full_state, gated[gid]) > 0]
@@ -690,7 +688,7 @@ def handle_exec(payload: dict) -> dict:
             "rarity": (entry or {}).get("rarity", 1),
             "talent_level": (entry or {}).get("talent_level", 1),
             "create_time": (entry or {}).get("create_time")
-                or datetime.now().strftime(_TIME_FORMAT),
+                or _now_str(),
         })
     support_cards = full_state.get(collection.SUPPORT_CARD_KEY) or []
     add_support: list = []
@@ -768,7 +766,7 @@ def _record_history(full_state, gacha_id, banner, draw_num, payload, coin_info,
         "draw_num": draw_num,
         "cost_id": cost_id,
         "cost_count": cost_count,
-        "create_time": datetime.now().strftime(_TIME_FORMAT),
+        "create_time": _now_str(),
     })
     hist["rewards"][str(exec_id)] = [
         {"exec_history_id": exec_id, "disp_order": i,

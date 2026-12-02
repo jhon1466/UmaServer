@@ -2,11 +2,9 @@
 from __future__ import annotations
 
 import copy
-import time
-
 from .. import event_engine
 from .. import gametora
-from .. import master_data
+from .. import master_data, patch
 from .. import state as state_store
 from . import collection, note_archive, registry, shop
 from .stories import _grant_reward
@@ -113,7 +111,7 @@ def _jp_talent_bill(talent_group_id: int, now_level: int, new_level: int):
         "SELECT * FROM card_talent_level_upgrade_item WHERE talent_group_id=? "
         "AND talent_level=? AND upgrade_talent_level=?",
         (talent_group_id, now_level, new_level))
-    if row is None or int(row["start_date"] or 0) > time.time():
+    if row is None or int(row["start_date"] or 0) > patch._servertime():
         return None
     money = master_data.query_one(
         "SELECT money_num FROM card_talent_level_upgrade_money "
@@ -195,7 +193,7 @@ def card_max_talent(card_id: int) -> int:
     top = master_data.query_one(
         "SELECT MAX(upgrade_talent_level) AS m FROM card_talent_level_upgrade_item "
         "WHERE talent_group_id=? AND COALESCE(start_date, 0) <= ?",
-        (row["talent_group_id"], int(time.time())))
+        (row["talent_group_id"], int(patch._servertime())))
     return max(5, int(top["m"])) if top and top["m"] else 5
 
 

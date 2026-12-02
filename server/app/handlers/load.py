@@ -178,10 +178,10 @@ def handle_load_index(payload: dict) -> dict:
 
     badge = data.get("menu_badge_info") if isinstance(data, dict) else None
     if isinstance(badge, dict):
-        import time as _time
+        from .. import patch
         from . import presents, missions
         full_state = _reload_state(viewer_id, full_state)
-        badge["present_num"] = len(presents._pending(full_state, int(_time.time())))
+        badge["present_num"] = len(presents._pending(full_state, int(patch._servertime())))
         badge.update(missions.badge_counts(viewer_id, full_state))
         badge["view_limited_mission_num"] = 0
 

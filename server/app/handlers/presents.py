@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import time
 
-from .. import master_data
+from .. import master_data, patch
 from .. import state as state_store
 from . import collection, registry, shop
 from ..result_codes import ResultCode, refuse
@@ -206,7 +206,7 @@ def _receive(payload: dict, wanted_ids=None) -> dict:
     full_state = state_store.get_state(viewer_id) or {}
     box = full_state.get(PRESENT_BOX_KEY) or {}
     presents = box.get("presents", [])
-    now_epoch = int(time.time())
+    now_epoch = int(patch._servertime())
     now = _now()
     time_filter = payload.get("time_filter_type") or 0
     categories = payload.get("category_filter_type") or []
@@ -242,7 +242,7 @@ def _receive(payload: dict, wanted_ids=None) -> dict:
 def handle_index(payload: dict) -> dict:
     viewer_id = payload["viewer_id"]
     full_state = state_store.get_state(viewer_id) or {}
-    now_epoch = int(time.time())
+    now_epoch = int(patch._servertime())
     pending = _pending(full_state, now_epoch)
     time_filter = payload.get("time_filter_type") or 0
     categories = payload.get("category_filter_type") or []

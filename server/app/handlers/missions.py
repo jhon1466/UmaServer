@@ -184,7 +184,7 @@ def _parse_mdb_datetime(value) -> int | None:
 def mdb_tz():
     import datetime
     from .. import region
-    hours = 9 if region.PROCESS_REGION == "jp" else 0
+    hours = 9 if region.CURRENT_REGION.get() == "jp" else 0
     return datetime.timezone(datetime.timedelta(hours=hours))
 
 
