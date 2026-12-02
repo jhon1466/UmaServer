@@ -115,7 +115,7 @@ def _program_slot(program_id: int) -> tuple:
     return (int(r["grade_rate_id"] or 0), (int(r["month"]) - 1) * 2 + int(r["half"]))
 
 
-_VENUE_GROUPS = (10101, 10104, 10105)
+_VENUE_GROUPS = (10101, 10103, 10104, 10105)
 
 
 @functools.lru_cache(maxsize=None)

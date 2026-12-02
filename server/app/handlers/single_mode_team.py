@@ -1624,7 +1624,8 @@ def _best_ground_category(chara_info: dict, race_history) -> tuple:
 
 def _group_race_for_turn(chara_info: dict, group_id: int, turn, race_history=()) -> dict | None:
     members = master_data.query(
-        "SELECT rg.race_program_id AS pid, cs.distance AS distance, cs.ground AS ground "
+        "SELECT rg.race_program_id AS pid, p.base_program_id AS base_pid, "
+        "p.random_group_id AS rgid, cs.distance AS distance, cs.ground AS ground "
         "FROM single_mode_race_group rg JOIN single_mode_program p ON p.id=rg.race_program_id "
         "JOIN race_instance ri ON ri.id=p.race_instance_id JOIN race r ON r.id=ri.race_id "
         "JOIN race_course_set cs ON cs.id=r.course_set WHERE rg.race_group_id=?", (group_id,))
@@ -1634,6 +1635,13 @@ def _group_race_for_turn(chara_info: dict, group_id: int, turn, race_history=())
         None, chara_info, group_id, turn, race_history)
     if own:
         return _race_info_for_program(own)
+    if all(m["rgid"] for m in members):
+        bases = {int(m["base_pid"] or m["pid"]) for m in members}
+        if len(bases) == 1:
+            base_pid = next(iter(bases))
+            picked = race_conditions.venue_program(chara_info, turn, base_pid)
+            if any(m["pid"] == picked for m in members):
+                return _race_info_for_program(picked)
     pool = list(members)
     if len(pool) > 1:
         ground, category = _best_ground_category(chara_info, race_history)
@@ -2692,6 +2700,18 @@ def _is_goal_race(chara_info: dict, program_id, turn, race_history=()) -> bool:
         return True
     if _race_grade_of(program_id) == _DEBUT_GRADE:
         return True
+    if chara_info and turn is not None:
+        pid = int(program_id)
+        route_ids = tuple(chara_info.get("route_race_id_array") or ())
+        for t, cid, kind, _cv1 in _route_goal_rows(route_ids):
+            if t != turn:
+                continue
+            if kind == "program" and cid == pid:
+                return True
+            if kind == "group" and master_data.query_one(
+                    "SELECT 1 FROM single_mode_race_group WHERE race_group_id=? AND race_program_id=?",
+                    (cid, pid)):
+                return True
     goal = _race_for_turn(chara_info, turn, race_history) if chara_info else None
     return bool(goal and goal.get("program_id") == program_id)
 
