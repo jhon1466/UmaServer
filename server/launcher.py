@@ -324,7 +324,8 @@ def setup_game(region: str, info: dict) -> None:
             say("  note: Global isn't installed, so JP career events match on Japanese text only.")
     ensure_race_assets(region, game / info["data"] / "Persistent")
     reset_game_login_for_new_server(region, game / info["data"] / "Persistent")
-    setup_hachimi_redirect(region, info, game)
+    redirect_enabled = _sync_official_assets(game, game / info["data"] / "Persistent", mdb)
+    setup_hachimi_redirect(region, info, game, enabled=redirect_enabled)
 
 
 def reset_game_login_for_new_server(region: str, persistent: Path) -> None:
@@ -372,7 +373,38 @@ def ensure_redirect_plugin(cargo: str | None = None) -> Path | None:
     return None
 
 
-def setup_hachimi_redirect(region: str, info: dict, game: Path) -> None:
+def _sync_official_assets(game: Path, persistent: Path, mdb: Path) -> bool:
+    """When Steam updates the game binary (GameAssembly.dll newer than master.mdb),
+    back up the private-server SaveData.db and temporarily disable redirect.cfg so
+    the next launch downloads the new official master.mdb and Persistent assets.
+    Once master.mdb is newer than the binary, restore SaveData.db and re-enable."""
+    assembly = game / "GameAssembly.dll"
+    if not assembly.is_file() or not mdb.is_file():
+        return True
+    save = persistent / "d" / "SaveData.db"
+    ps_bak = save.with_name("SaveData.db.ps_bak")
+    if assembly.stat().st_mtime > mdb.stat().st_mtime + 60:
+        try:
+            if save.is_file():
+                if not ps_bak.exists():
+                    shutil.move(str(save), str(ps_bak))
+                    say(f"  moved private-server SaveData.db -> {ps_bak.name}")
+                else:
+                    save.unlink()
+        except OSError as e:
+            say(f"  warning: could not move SaveData.db: {e}")
+        say("  Steam updated the game binary; temporarily disabling redirect.cfg so the game can download updated assets.")
+        return False
+    if ps_bak.is_file():
+        try:
+            shutil.move(str(ps_bak), str(save))
+            say("  restored private-server SaveData.db after official asset update")
+        except OSError as e:
+            say(f"  warning: could not restore {ps_bak.name}: {e}")
+    return True
+
+
+def setup_hachimi_redirect(region: str, info: dict, game: Path, enabled: bool = True) -> None:
     step("Hachimi Edge & redirect plugin setup")
 
     # 1. On Steam (Windows), Hachimi Edge is cri_mana_vpx.dll in the game root folder
@@ -445,12 +477,13 @@ def setup_hachimi_redirect(region: str, info: dict, game: Path) -> None:
                          if ln.split("=", 1)[0].strip() not in ("enabled", "server")]
         except Exception:
             lines = []
-        cfg_content = "\n".join([f"enabled=true", f"server={target_server}", *lines]) + "\n"
+        cfg_content = "\n".join([f"enabled={'true' if enabled else 'false'}", f"server={target_server}", *lines]) + "\n"
         try:
             target_cfg.write_text(cfg_content, encoding="utf-8")
         except Exception:
             pass
-    say(f"  configured redirect.cfg (redirecting game to {target_server})")
+    state_txt = f"redirecting game to {target_server}" if enabled else "temporarily OFF for official asset update"
+    say(f"  configured redirect.cfg ({state_txt})")
 
 
 # --- 5. start --------------------------------------------------------------------
