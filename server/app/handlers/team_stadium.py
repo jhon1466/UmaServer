@@ -285,6 +285,11 @@ def _ensure_week(viewer_id, full_state, st):
     return []
 
 
+_RACE_ITEM_CATEGORY = 150
+_ITEM_PARFAIT, _ITEM_SUN, _ITEM_RAIN, _ITEM_INNER, _ITEM_OUTER = 116, 117, 118, 119, 120
+_RACE_ITEMS = frozenset({_ITEM_PARFAIT, _ITEM_SUN, _ITEM_RAIN, _ITEM_INNER, _ITEM_OUTER})
+
+
 def _consume_start_items(full_state, item_ids):
     from . import shop
     if not isinstance(item_ids or [], list):
@@ -292,15 +297,49 @@ def _consume_start_items(full_state, item_ids):
     ids = item_ids or []
     if any(type(i) is not int for i in ids) or len(ids) != len(set(ids)):
         return None
+    if (_ITEM_SUN in ids and _ITEM_RAIN in ids) or (_ITEM_INNER in ids and _ITEM_OUTER in ids):
+        return None
+    race_items = []
+    recovery_items = []
     for item in ids:
         row = master_data.query_one("SELECT item_category FROM item_data WHERE id=?", (item,))
-        if not row or (item != 116 and row["item_category"] != 21) or shop.item_count(full_state, item) < 1:
+        if not row or shop.item_count(full_state, item) < 1:
             return None
-    used = stamina.consume_recovery_items(full_state, [i for i in ids if i != 116])
-    if 116 in ids:
-        shop.add_item(full_state, 116, -1)
-        used.append(116)
+        cat = row["item_category"]
+        if cat == _RACE_ITEM_CATEGORY or item in _RACE_ITEMS:
+            race_items.append(item)
+        elif cat == 21:
+            recovery_items.append(item)
+        else:
+            return None
+    used = stamina.consume_recovery_items(full_state, recovery_items)
+    for item in race_items:
+        shop.add_item(full_state, item, -1)
+        used.append(item)
     return used
+
+
+def _apply_post_ball(ris: list[dict], viewer_id, used_item_ids: list[int], rng: random.Random) -> None:
+    if _ITEM_INNER not in used_item_ids and _ITEM_OUTER not in used_item_ids:
+        return
+    mine_idx = [i for i, ri in enumerate(ris) if ri.get("viewer_id") == int(viewer_id)]
+    if not mine_idx:
+        return
+    if _ITEM_INNER in used_item_ids:
+        pool = list(range(1, max(4, len(mine_idx) + 1)))
+    else:
+        pool = list(range(7, 13))
+    want = sorted(rng.sample(pool, min(len(mine_idx), len(pool))))
+    if len(want) < len(mine_idx):
+        return
+    used_set = set(want)
+    other_gates = [ri["frame_order"] for i, ri in enumerate(ris) if i not in mine_idx and ri["frame_order"] not in used_set]
+    freed = [ris[i]["frame_order"] for i in mine_idx if ris[i]["frame_order"] not in used_set]
+    displaced = [i for i, ri in enumerate(ris) if i not in mine_idx and ri["frame_order"] in used_set]
+    for i, g in zip(mine_idx, want):
+        ris[i]["frame_order"] = g
+    for i, g in zip(displaced, freed):
+        ris[i]["frame_order"] = g
 
 
 def _fill_race_npcs(horses, team_ids, ris, rng):
@@ -1439,21 +1478,26 @@ def handle_start(payload: dict) -> dict:
                 continue
             chara = dict(chara)
             chara["running_style"] = ri["running_style"]
-            chara["motivation"] = 5 if is_mine and 116 in used_item_ids else ri["motivation"]
+            chara["motivation"] = 5 if is_mine and _ITEM_PARFAIT in used_item_ids else ri["motivation"]
             chara["team_id"] = 1 if is_mine else 2
             chara["is_viewer"] = is_mine
             chara["team_member_id"] = ri["member_id"]
-            chara["item_id_array"] = [i for i in used_item_ids if i == 116] if is_mine else []
+            chara["item_id_array"] = [i for i in used_item_ids if i in _RACE_ITEMS] if is_mine else []
             horses.append(chara)
             team_ids.append(1 if is_mine else 2)
-            ris.append(ri)
+            ris.append(dict(ri))
         _fill_race_npcs(horses, team_ids, ris, course_rng)
+        _apply_post_ball(ris, viewer_id, used_item_ids, course_rng)
         ordered = sorted(zip(horses, team_ids, ris), key=lambda entry: entry[2]["frame_order"])
         horses, team_ids, ris = map(list, zip(*ordered))
         n, gate_count = 12, 12
 
         gate_assignment = [ri["frame_order"] - 1 for ri in ris]
         weather, ground = course_rng.randint(1, 3), course_rng.randint(1, 4)
+        if _ITEM_SUN in used_item_ids:
+            weather, ground = 1, 1
+        elif _ITEM_RAIN in used_item_ids:
+            weather, ground = 3, 4
         seed = course_rng.randint(0, 2**31 - 1)
         plans.append({
             "distance_type": distance_type, "round": fo["race_order"], "course_instance": course_instance,
