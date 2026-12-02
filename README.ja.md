@@ -106,4 +106,4 @@ npm ci
 npm run tauri:build
 ```
 
-実行ファイルは `umaps-app.exe/src-tauri/target/release/umaps-app.exe.exe` に生成されます。
+実行ファイルは `umaps-app/src-tauri/target/release/umaps-app.exe` に生成されます。
