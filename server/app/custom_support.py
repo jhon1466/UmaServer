@@ -1005,9 +1005,9 @@ def preflight(endpoint, payload):
     if endpoint.split("/")[0].startswith("single_mode") and _refs(career, hidden):
         log.warning("custom_support: %s refused (career holds a card outside the active pack)", endpoint)
         return False
-    if endpoint.split("/")[0].startswith("single_mode") and _refs(career, ids) and full.get("_custom_support_pack") != CURRENT_PACK.get():
+    if endpoint.split("/")[0].startswith("single_mode") and _refs(career, ids) and (full.get("_custom_support_pack") or "") != (CURRENT_PACK.get() or ""):
         log.warning("custom_support: %s refused (career pinned to pack %s, active %s)", endpoint,
-                    str(full.get("_custom_support_pack"))[:8], CURRENT_PACK.get()[:8])
+                    str(full.get("_custom_support_pack") or "none")[:8], (CURRENT_PACK.get() or "none")[:8])
         return False
     if endpoint == "support_card_deck/change_party" and hidden:
         decks = full.get("support_card_deck_state") or []

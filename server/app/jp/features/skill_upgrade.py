@@ -53,9 +53,12 @@ def available() -> bool:
 @functools.lru_cache(maxsize=1)
 def _jp_master():
     import sqlite3
+    from pathlib import Path
     path = master_data.MASTER_MDB_PATH.as_posix().replace(
         "UmamusumePrettyDerby/UmamusumePrettyDerby_Data",
         "UmamusumePrettyDerby_Jpn/UmamusumePrettyDerby_Jpn_Data")
+    if not Path(path).is_file():
+        return None
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
@@ -64,7 +67,10 @@ def _jp_master():
 def _text_query(sql: str, params: tuple = ()) -> list:
     if region.PROCESS_REGION == "jp":
         return master_data.query(sql, params)
-    return _jp_master().execute(sql, params).fetchall()
+    jp = _jp_master()
+    if jp is None:
+        return master_data.query(sql, params)
+    return jp.execute(sql, params).fetchall()
 
 
 def _jp_text(category: int, index: int) -> str:
