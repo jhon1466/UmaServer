@@ -198,3 +198,14 @@ def skill_tip_key(skill_id) -> tuple[int, int]:
     if row is None:
         return sid // 10, 1
     return int(row["group_id"]), int(row["rarity"] or 1)
+
+
+@context_cache(maxsize=4096)
+def skill_exists(skill_id) -> bool:
+    try:
+        sid = int(skill_id or 0)
+    except (TypeError, ValueError):
+        return False
+    if sid <= 0:
+        return False
+    return query_one("SELECT 1 FROM skill_data WHERE id=?", (sid,)) is not None

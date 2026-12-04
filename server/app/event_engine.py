@@ -443,10 +443,15 @@ def _encode_effect(eff: dict, chara_info: dict | None = None, default_char_id=No
     if t == "fans":
         return _G(DISPLAY_FANS, abs(_parse_value(eff.get("value"))))
     if t in ("skill_hint", "obtain_skill"):
-        return _G(6, eff.get("skill_id") or 0, abs(_parse_value(eff.get("value"), 1)))
+        sid = eff.get("skill_id") or 0
+        if not master_data.skill_exists(sid):
+            return None
+        return _G(6, sid, abs(_parse_value(eff.get("value"), 1)))
     if t == "skill_hint_or":
-        return [_G(6, o.get("skill_id") or 0, abs(_parse_value(o.get("value"), 1)))
-                for o in (eff.get("options") or []) if isinstance(o, dict)]
+        rows = [_G(6, o.get("skill_id") or 0, abs(_parse_value(o.get("value"), 1)))
+                for o in (eff.get("options") or [])
+                if isinstance(o, dict) and master_data.skill_exists(o.get("skill_id"))]
+        return rows or None
     if t == "chain_end":
         return _G(DISPLAY_CHAIN_END, 0, 0)
     if t == "condition":
@@ -531,7 +536,8 @@ def chain_ended(full_state: dict | None, owner) -> bool:
 
 
 def _pick_or_option(eff: dict) -> dict | None:
-    opts = [o for o in (eff.get("options") or []) if isinstance(o, dict)]
+    opts = [o for o in (eff.get("options") or [])
+            if isinstance(o, dict) and master_data.skill_exists(o.get("skill_id"))]
     if not opts:
         return None
     return opts[_roll_branch(None, len(opts), lucky=False)]
@@ -1025,7 +1031,7 @@ def card_hint_open(chara_info: dict, skill_id, learned=()) -> bool:
 
 
 def _apply_skill_hint(chara_info: dict, skill_id, level: int) -> None:
-    if not skill_id:
+    if not skill_id or not master_data.skill_exists(skill_id):
         return
     group_id, rarity = master_data.skill_tip_key(skill_id)
     tips = chara_info.setdefault("skill_tips_array", [])

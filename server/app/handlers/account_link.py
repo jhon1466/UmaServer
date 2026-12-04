@@ -1,6 +1,9 @@
 
 from __future__ import annotations
 
+import base64
+import os
+
 from .. import accounts
 from . import load as load_mod
 from . import missions, registry
@@ -58,13 +61,17 @@ def handle_chain_by_transition_code(payload: dict) -> dict:
     if not target_id or not accounts.verify_transition_password(target_id, password):
         return _refuse()
     target = accounts.get_account(target_id)
-    if not target or not target.get("auth_key"):
+    if not target:
         return _refuse()
+    auth_key = target.get("auth_key")
+    if not auth_key:
+        auth_key = base64.b64encode(os.urandom(24)).decode()
+        accounts.record_signup(target_id, auth_key)
     accounts.claim_reset_password(target_id, password)
     return _ok({
         "chained_viewer_id": int(target_id),
         "chained_user_name": _display_name(target_id),
-        "auth_key": target["auth_key"],
+        "auth_key": auth_key,
     })
 
 
