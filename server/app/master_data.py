@@ -209,3 +209,14 @@ def skill_exists(skill_id) -> bool:
     if sid <= 0:
         return False
     return query_one("SELECT 1 FROM skill_data WHERE id=?", (sid,)) is not None
+
+
+@context_cache(maxsize=512)
+def condition_exists(condition_id) -> bool:
+    try:
+        cid = int(condition_id or 0)
+    except (TypeError, ValueError):
+        return False
+    if cid <= 0:
+        return False
+    return query_one("SELECT 1 FROM single_mode_chara_effect WHERE id=?", (cid,)) is not None

@@ -4093,8 +4093,9 @@ def _handle_ura_check_event(payload: dict) -> dict:
         if chain and payload.get("event_id") == ctx.get("prep_served"):
             nxt = chain.pop(0)
             ctx["prep_chain"], ctx["prep_served"] = chain, nxt.get("event_id")
-            state_store.save_state(viewer_id, full_state)
             data["unchecked_event_array"] = [copy.deepcopy(nxt)]
+        _remember_display(full_state, response)
+        state_store.save_state(viewer_id, full_state)
         return response
 
     try:
@@ -4514,14 +4515,23 @@ def handle_get_choice_reward(payload: dict) -> dict:
                         ev, ci, dcid, partner, chances,
                         source_card_id=_event_source_card(ctx))}}
 
-    story_id = _pending_event_story(full_state, event_id)
+    story_id, support_card_id = _pending_event_meta(full_state, event_id)
     if story_id:
         career = full_state.get(STATE_KEY) or {}
         ci = career.get("data", {}).get("chara_info") or {}
         card_id = ci.get("card_id") or 0
+        long_sid = event_engine.long_story_id(story_id)
         try:
-            ev = event_engine.resolve(story_id, event_engine.event_title(story_id),
-                                      card_id)
+            ev = None
+            dcid = (card_id // 100) or None
+            if support_card_id and 800000000 <= int(long_sid) <= 899999999:
+                hit = event_engine.event_by_story_id(support_card_id, long_sid)
+                if hit:
+                    _, ev = hit
+                    dcid = event_engine.source_default_chara("support", support_card_id)
+            if ev is None:
+                ev = event_engine.resolve(long_sid, event_engine.event_title(long_sid),
+                                          card_id)
         except Exception:
             log.exception("choice-reward preview resolve failed for story %s", story_id)
             ev = None
@@ -4529,26 +4539,34 @@ def handle_get_choice_reward(payload: dict) -> dict:
             return {"response_code": 1,
                     "data_headers": {"result_code": 1, "notifications": {}},
                     "data": {"choice_reward_array": event_engine.choice_reward_array(
-                        ev, ci, (card_id // 100) or None)}}
+                        ev, ci, dcid,
+                        source_card_id=(support_card_id if support_card_id and 800000000 <= int(long_sid) <= 899999999 else None))}}
 
     data = single_mode_events.choice_reward(event_id, payload.get("choice_number", 0))
     return {"response_code": 1, "data_headers": {"result_code": 1, "notifications": {}}, "data": data}
 
 
-def _pending_event_story(full_state: dict, event_id):
+def _pending_event_meta(full_state: dict, event_id):
     if event_id is None:
-        return None
+        return None, 0
     found = career_events.find(full_state, event_id)
     if found is not None:
         raw = getattr(found, "raw", None) or {}
+        scid = (raw.get("event_contents_info") or {}).get("support_card_id") or 0
         if raw.get("story_id"):
-            return raw["story_id"]
+            return raw["story_id"], scid
         if getattr(found, "story_id", None):
-            return found.story_id
-    for entry in full_state.get(single_mode_events.EXTRA_EVENTS_KEY) or ():
-        if isinstance(entry, dict) and entry.get("event_id") == event_id:
-            return entry.get("story_id")
-    return None
+            return found.story_id, scid
+    for key in (DISPLAY_EVENT_KEY, single_mode_events.EXTRA_EVENTS_KEY):
+        for entry in full_state.get(key) or ():
+            if isinstance(entry, dict) and entry.get("event_id") == event_id:
+                scid = (entry.get("event_contents_info") or {}).get("support_card_id") or 0
+                return entry.get("story_id"), scid
+    return None, 0
+
+
+def _pending_event_story(full_state: dict, event_id):
+    return _pending_event_meta(full_state, event_id)[0]
 
 
 _HINT_SP_DISCOUNT = {1: 10, 2: 20, 3: 30, 4: 35, 5: 40}

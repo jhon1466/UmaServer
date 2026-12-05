@@ -456,6 +456,8 @@ def _encode_effect(eff: dict, chara_info: dict | None = None, default_char_id=No
         return _G(DISPLAY_CHAIN_END, 0, 0)
     if t == "condition":
         cid = eff.get("condition_id") or 0
+        if not master_data.condition_exists(cid):
+            return None
         guard = conditions.bad_guard_preview(chara_info, cid) if cid else None
         if guard:
             return _G(40, cid, guard)
@@ -888,7 +890,7 @@ def _apply_effects(chara_info: dict, effects: list, default_char_id=None,
             if cond == _COND_PRACTICE_PERFECT and chance is not None \
                     and random.random() >= _lucky(float(chance)):
                 continue
-            if cond:
+            if cond and master_data.condition_exists(cond):
                 single_mode_events.add_condition(chara_info, cond)
         elif t == "heal_status":
             chance = eff.get("chance")
