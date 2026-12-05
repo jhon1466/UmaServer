@@ -508,6 +508,56 @@ def open_panel_when_ready(port: int, server: subprocess.Popen) -> None:
         time.sleep(0.5)
 
 
+GLOBAL_CDN_MANIFEST = ("https://assets-umamusume-en.akamaized.net/dl/vertical/{}"
+                       "/manifests/manifestdat/root.manifest.bsv.lz4")
+
+
+def _cdn_has(version: int) -> bool:
+    req = urllib.request.Request(GLOBAL_CDN_MANIFEST.format(version), method="HEAD",
+                                 headers={"User-Agent": "UmaServer"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def update_resource_version() -> None:
+    """The game only downloads the data version this server announces, and the
+    server used to learn newer versions only from the game's own RES-VER header
+    -- so it never advanced past the value in client_config.json and new
+    banners/content never appeared. Look up the newest data version published
+    on the official CDN and announce that instead."""
+    step("Game data version")
+    cfg_path = SERVER / "client_config.json"
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        current = int(str(cfg.get("resource_version") or "0").split(":", 1)[0])
+    except Exception as e:
+        say(f"  skipped ({e})")
+        return
+    if not current or not _cdn_has(current):
+        say(f"  {current}: CDN not reachable, keeping it")
+        return
+    best = current
+    for stride, span in ((100, 30), (10, 9), (1, 9)):
+        base, misses = best, 0
+        for i in range(1, span + 1):
+            candidate = base + stride * i
+            if _cdn_has(candidate):
+                best, misses = candidate, 0
+            else:
+                misses += 1
+                if stride == 100 and misses >= 3:
+                    break
+    if best == current:
+        say(f"  {current}: up to date")
+        return
+    cfg["resource_version"] = str(best)
+    cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    say(f"  {current} -> {best} (newest on the official CDN)")
+
+
 def start(region: str, info: dict, key: Path, cert: Path, reload: bool, admin: bool, open_browser: bool = True) -> None:
     import threading
     os.environ["UMA_REGION"] = region
@@ -520,6 +570,8 @@ def start(region: str, info: dict, key: Path, cert: Path, reload: bool, admin: b
     if region == "jp" and not port_free(arm_port):
         die(f"port {arm_port} (JP arming channel) is in use -- is another JP server running?")
     warn_knobs()
+    if region == "global":
+        update_resource_version()
     args = [str(VENV_PY), "-m", "uvicorn", info["app"], "--host", HOST, "--port", str(info["port"]),
             "--ssl-keyfile", str(key), "--ssl-certfile", str(cert)]
     if reload:
