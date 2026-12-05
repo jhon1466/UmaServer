@@ -649,6 +649,20 @@ fn disable_redirect_cfg() {
                 let _ = fs::write(&target, out.join("\n") + "\n");
             }
         }
+        for data_dir in ["UmamusumePrettyDerby_Data", "UmamusumePrettyDerby_Jpn_Data"] {
+            let d_dir = game.join(data_dir).join("Persistent").join("d");
+            let save = d_dir.join("SaveData.db");
+            let off_bak = d_dir.join("SaveData.db.bak");
+            let ps_bak = d_dir.join("SaveData.db.ps_bak");
+            let marker = d_dir.join(".ps_savedata_active");
+            if off_bak.is_file() && (marker.exists() || !ps_bak.is_file()) {
+                if save.is_file() {
+                    let _ = fs::copy(&save, &ps_bak);
+                }
+                let _ = fs::copy(&off_bak, &save);
+                let _ = fs::remove_file(&marker);
+            }
+        }
     }
 }
 

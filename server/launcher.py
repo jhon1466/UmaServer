@@ -22,11 +22,13 @@ Only the standard library is used before the venv exists.
 from __future__ import annotations
 
 import argparse
+import atexit
 import hashlib
 import json
 import os
 import platform
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -298,7 +300,7 @@ def ensure_race_assets(region: str, persistent: Path | None) -> None:
          "--persistent", persistent, "--output", out])
 
 
-def setup_game(region: str, info: dict) -> None:
+def setup_game(region: str, info: dict, enable_redirect: bool = True) -> None:
     step("Game install")
     game = find_game(info)
     if not game:
@@ -324,8 +326,8 @@ def setup_game(region: str, info: dict) -> None:
             say("  note: Global isn't installed, so JP career events match on Japanese text only.")
     ensure_race_assets(region, game / info["data"] / "Persistent")
     reset_game_login_for_new_server(region, game / info["data"] / "Persistent")
-    _restore_ps_savedata(game, game / info["data"] / "Persistent", mdb)
-    setup_hachimi_redirect(region, info, game, enabled=True)
+    _restore_ps_savedata(game, game / info["data"] / "Persistent", mdb, activate=enable_redirect)
+    setup_hachimi_redirect(region, info, game, enabled=enable_redirect)
 
 
 def reset_game_login_for_new_server(region: str, persistent: Path) -> None:
@@ -373,20 +375,54 @@ def ensure_redirect_plugin(cargo: str | None = None) -> Path | None:
     return None
 
 
-def _restore_ps_savedata(game: Path, persistent: Path, mdb: Path) -> None:
-    """Restore any SaveData.db.ps_bak left over from an earlier official-sync run,
-    and log a non-blocking hint if GameAssembly.dll is newer than master.mdb."""
-    save = persistent / "d" / "SaveData.db"
-    ps_bak = save.with_name("SaveData.db.ps_bak")
-    if ps_bak.is_file():
+def _restore_ps_savedata(game: Path, persistent: Path, mdb: Path, activate: bool = True) -> None:
+    """Swap SaveData.db into Private Server mode when starting the server
+    (saving the official SaveData.db to SaveData.db.bak), and log a non-blocking
+    hint if GameAssembly.dll is newer than master.mdb."""
+    d_dir = persistent / "d"
+    save = d_dir / "SaveData.db"
+    off_bak = d_dir / "SaveData.db.bak"
+    ps_bak = d_dir / "SaveData.db.ps_bak"
+    marker = d_dir / ".ps_savedata_active"
+    if activate and not marker.exists():
         try:
-            shutil.move(str(ps_bak), str(save))
-            say("  restored private-server SaveData.db from SaveData.db.ps_bak")
+            if save.is_file():
+                shutil.copy2(str(save), str(off_bak))
+            if ps_bak.is_file():
+                shutil.copy2(str(ps_bak), str(save))
+                say("  restored private-server SaveData.db from SaveData.db.ps_bak")
+            elif save.is_file() and off_bak.is_file():
+                # First PS launch while official SaveData.db is present: official is backed up in .bak
+                pass
+            if d_dir.is_dir():
+                marker.write_text("1", encoding="utf-8")
         except OSError as e:
-            say(f"  warning: could not restore {ps_bak.name}: {e}")
+            say(f"  warning: could not swap SaveData.db for private server ({e})")
     assembly = game / "GameAssembly.dll"
     if assembly.is_file() and mdb.is_file() and assembly.stat().st_mtime > mdb.stat().st_mtime + 60:
         say("  note: GameAssembly.dll is newer than master.mdb; if you see missing assets after a Steam update, stop the server and open the game once on official servers to update Persistent.")
+
+
+def _restore_official_savedata(game: Path, info: dict) -> None:
+    """When stopping the private server, save the PS SaveData.db to
+    SaveData.db.ps_bak and restore the official SaveData.db.bak -> SaveData.db."""
+    d_dir = game / info["data"] / "Persistent" / "d"
+    save = d_dir / "SaveData.db"
+    off_bak = d_dir / "SaveData.db.bak"
+    ps_bak = d_dir / "SaveData.db.ps_bak"
+    marker = d_dir / ".ps_savedata_active"
+    if not off_bak.is_file():
+        return
+    if not marker.exists() and ps_bak.is_file():
+        return
+    try:
+        if save.is_file():
+            shutil.copy2(str(save), str(ps_bak))
+        shutil.copy2(str(off_bak), str(save))
+        if marker.exists():
+            marker.unlink()
+    except OSError:
+        pass
 
 
 def setup_hachimi_redirect(region: str, info: dict, game: Path, enabled: bool = True) -> None:
@@ -508,6 +544,55 @@ def open_panel_when_ready(port: int, server: subprocess.Popen) -> None:
         time.sleep(0.5)
 
 
+def _disable_redirect(info: dict) -> None:
+    game = find_game(info)
+    if not game:
+        return
+    for target_cfg in [game / "hachimi" / "redirect.cfg", game / "redirect.cfg"]:
+        if target_cfg.is_file():
+            try:
+                lines = [ln for ln in target_cfg.read_text(encoding="utf-8").splitlines()
+                         if ln.split("=", 1)[0].strip() != "enabled"]
+                target_cfg.write_text("\n".join(["enabled=false", *lines]) + "\n", encoding="utf-8")
+            except Exception:
+                pass
+    _restore_official_savedata(game, info)
+
+
+_WIN_CTRL_HANDLER = None
+
+
+def _install_redirect_cleanup(info: dict) -> None:
+    global _WIN_CTRL_HANDLER
+    atexit.register(_disable_redirect, info)
+
+    def _on_signal(_signum, _frame):
+        _disable_redirect(info)
+        raise SystemExit(0)
+
+    for sig_name in ("SIGTERM", "SIGBREAK"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, _on_signal)
+            except Exception:
+                pass
+
+    if WINDOWS:
+        try:
+            import ctypes
+            handler_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_uint)
+
+            def _ctrl_handler(_ctrl_type):
+                _disable_redirect(info)
+                return False
+
+            _WIN_CTRL_HANDLER = handler_type(_ctrl_handler)
+            ctypes.windll.kernel32.SetConsoleCtrlHandler(_WIN_CTRL_HANDLER, True)
+        except Exception:
+            pass
+
+
 GLOBAL_CDN_MANIFEST = ("https://assets-umamusume-en.akamaized.net/dl/vertical/{}"
                        "/manifests/manifestdat/root.manifest.bsv.lz4")
 
@@ -578,6 +663,7 @@ def start(region: str, info: dict, key: Path, cert: Path, reload: bool, admin: b
         args += ["--reload", "--reload-dir", "app"]
     step(f"Starting the {region} server on https://{HOST}:{info['port']}  (Ctrl-C to stop)")
     say(f"  In the game's Hachimi menu, set the redirect server to https://{HOST}:{info['port']}")
+    _install_redirect_cleanup(info)
     server = subprocess.Popen(args, cwd=SERVER)
     if admin and open_browser and os.environ.get("UMA_NO_BROWSER") != "1":
         panel_port = int(os.environ.get("UMA_ADMIN_PORT", info["admin_port"]))
@@ -587,16 +673,7 @@ def start(region: str, info: dict, key: Path, cert: Path, reload: bool, admin: b
     except KeyboardInterrupt:
         code = server.wait()  # Ctrl-C reached uvicorn too; let it save and exit
     finally:
-        game = find_game(info)
-        if game:
-            for target_cfg in [game / "hachimi" / "redirect.cfg", game / "redirect.cfg"]:
-                if target_cfg.is_file():
-                    try:
-                        lines = [ln for ln in target_cfg.read_text(encoding="utf-8").splitlines()
-                                 if ln.split("=", 1)[0].strip() != "enabled"]
-                        target_cfg.write_text("\n".join(["enabled=false", *lines]) + "\n", encoding="utf-8")
-                    except Exception:
-                        pass
+        _disable_redirect(info)
     sys.exit(code)
 
 
@@ -633,7 +710,7 @@ def main() -> None:
 
     key, cert = ensure_cert(info["cert"])
     ensure_engines()
-    setup_game(args.region, info)
+    setup_game(args.region, info, enable_redirect=not args.setup_only)
     if args.setup_only:
         step("Setup complete")
         say("  All components, engines, game assets and Hachimi redirect plugin are ready.")

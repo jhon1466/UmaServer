@@ -1,13 +1,7 @@
 {
   "servertime": "now",
-  "resource_version": "10008400",
-  "scenario_ids": [
-    1,
-    2,
-    3,
-    4,
-    5
-  ],
+  "resource_version": "10008810",
+  "scenario_ids": null,
   "force_failure_rate": null,
   "force_training_gain": null,
   "training_gain_multiplier": null,

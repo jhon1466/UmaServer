@@ -368,6 +368,9 @@ def handle_decoded(endpoint_path: str, payload: dict, presented_sid: bytes | Non
     else:
         log.info("REQUEST %s", endpoint)
 
+    if endpoint in ("tool/start_session", "load/index", "gacha/index"):
+        if master_data.refresh_if_changed():
+            _scenario_ids_cache.clear()
     handler = HANDLERS.get(endpoint) or registry.get(endpoint)
     if endpoint in _REPLAY_NEWEST or endpoint in _REPLAY_FILE:
         handler = None

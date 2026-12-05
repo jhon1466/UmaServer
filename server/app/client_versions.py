@@ -55,8 +55,21 @@ def client() -> tuple[str, str]:
 
 
 def resource_version(default: str = "") -> str:
-    return str(config.get("resource_version", default))
+    configured = str(config.get("resource_version", default))
+    if mode() == "client":
+        res = _CLIENT.get()[0]
+        if region.PROCESS_REGION == "global":
+            res = res.split(":", 1)[0]
+        # Never announce less than the configured version: echoing the
+        # client's own RES-VER back keeps it on old data forever.
+        if _res_number(res) > _res_number(configured):
+            return res
+    return configured
 
 
 def app_version(default: str = "") -> str:
+    if mode() == "client":
+        app = _CLIENT.get()[1]
+        if _app_tuple(app):
+            return app
     return str(config.get("app_version", default))
