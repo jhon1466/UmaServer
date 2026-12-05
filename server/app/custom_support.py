@@ -284,6 +284,7 @@ def _apply_unreleased(dst, b):
         return
     for cid, date in (b.get("chara_start_dates") or {}).items():
         dst.execute("UPDATE chara_data SET start_date=? WHERE id=? AND start_date>?", (date, int(cid), date))
+    collided: dict = {}
     for table, rows in b["tables"].items():
         cols = {r[1] for r in dst.execute(f'PRAGMA table_info("{table}")')}
         for row in rows:
@@ -292,7 +293,7 @@ def _apply_unreleased(dst, b):
                 row["id"] = _next(dst, table)
             try:
                 _insert(dst, table, row)
-            except sqlite3.IntegrityError as e:
+            except sqlite3.IntegrityError:
                 cond = " AND ".join(f'"{k}" IS ?' for k in row if not (table == "text_data" and k == "id"))
                 vals = [v for k, v in row.items() if not (table == "text_data" and k == "id")]
                 if dst.execute(f'SELECT 1 FROM "{table}" WHERE {cond}', vals).fetchone():
@@ -307,11 +308,18 @@ def _apply_unreleased(dst, b):
                         f'SELECT 1 FROM "{table}" WHERE ' + " AND ".join(f'"{k}" IS ?' for k in same),
                         [row[k] for k in same]).fetchone():
                     continue
-                what = (f"chara {b['chara_id']}" if "chara_id" in b else
-                        f"scenario {b['scenario_id']}" if "scenario_id" in b else
-                        "support bundle" if "support_cards" in b else "shared bundle")
-                raise ValueError(f"Unreleased {what}: {table} row collides with base master; "
-                                 "re-port it against the current Global master") from e
+                # Global has since shipped this row officially (new data
+                # version): the official master wins. Failing here would
+                # abort the whole pack and leave the game on stale data.
+                collided[table] = collided.get(table, 0) + 1
+                continue
+    if collided:
+        what = (f"chara {b['chara_id']}" if "chara_id" in b else
+                f"scenario {b['scenario_id']}" if "scenario_id" in b else
+                "support bundle" if "support_cards" in b else "shared bundle")
+        log.info("custom_support: unreleased %s already in the official master for %s "
+                 "-- kept the official rows", what,
+                 ", ".join(f"{t} x{n}" for t, n in sorted(collided.items())))
     if "single_mode_story_data" in b["tables"]:
         for story_id, short in dst.execute(
                 "SELECT story_id, short_story_id FROM single_mode_story_data WHERE short_story_id NOT IN (0, story_id)").fetchall():
