@@ -122,7 +122,8 @@ def refresh_if_changed() -> bool:
     _conn = None
     import sys
     for name, mod in list(sys.modules.items()):
-        if mod is None or not (name == "app" or name.startswith("app.")):
+        if mod is None or not (name in ("app", "admin_ui")
+                               or name.startswith(("app.", "admin_ui."))):
             continue
         for v in list(vars(mod).values()):
             clear = getattr(v, "cache_clear", None)

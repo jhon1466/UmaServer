@@ -57,6 +57,14 @@ def main() -> None:
             _send({"id": rid, "ok": False, "error": f"Unknown operation {name}."})
             continue
         fn, label = entry
+        # The game re-downloads master.mdb when a new data version is
+        # announced; pick it up instead of serving the catalogue cached at
+        # worker start (new cards/banners would never show in the panel).
+        try:
+            from app import master_data
+            master_data.refresh_if_changed()
+        except Exception:  # noqa: BLE001 - never block an op on this
+            pass
         history.begin()
         log = io.StringIO()
         try:
