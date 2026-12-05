@@ -78,7 +78,14 @@ def build_index(viewer_id, full_state: dict, injected: list) -> dict:
     summaries += [directory.summary(vid, cards[vid], social.STATE_NONE)
                   for vid in recommends if vid in cards]
     already = {str(e["friend_viewer_id"]) for e in friends}
-    injected = [e for e in injected if str(e["viewer_id"]) not in already]
+    deduped = []
+    for e in injected:
+        vid = str(e["viewer_id"])
+        if vid in already:
+            continue
+        already.add(vid)
+        deduped.append(e)
+    injected = deduped
     summaries += [dict(e) for e in injected]
 
     return {

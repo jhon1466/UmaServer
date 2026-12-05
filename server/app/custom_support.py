@@ -945,9 +945,8 @@ def _hidden_trainees():
         return set(), set()
     pack_cards, pack_charas = _pack_trainees()
     from . import master_data
-    rows = master_data.query("SELECT id, chara_id FROM card_data")
-    stocked_cards = {r[0] for r in rows}
-    stocked_charas = {r[1] for r in rows}
+    stocked_cards = {r[0] for r in master_data.query("SELECT id FROM card_data")}
+    stocked_charas = {r[0] for r in master_data.query("SELECT id FROM chara_data")}
     return cards - pack_cards - stocked_cards, charas - pack_charas - stocked_charas
 
 

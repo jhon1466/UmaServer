@@ -199,6 +199,8 @@ def handle_load_index(payload: dict) -> dict:
     if isinstance(data, dict) and "support_user_num" in data:
         from . import single_mode_team
         full_state = _reload_state(viewer_id, full_state)
+        if single_mode_team.sanitize_injected_friends(full_state):
+            state_store.save_state(viewer_id, full_state)
         data["support_user_num"] = len(
             full_state.get(single_mode_team.FRIEND_SUPPORT_INJECT_KEY) or [])
 

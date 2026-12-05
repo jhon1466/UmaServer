@@ -461,7 +461,8 @@ def handle_index(payload: dict) -> dict:
     pity = full_state.get(PITY_KEY) or {}
     ids = [r["id"] for r in master_data.query(
         "SELECT DISTINCT g.id AS id FROM gacha_data g "
-        "JOIN gacha_available a ON a.gacha_id = g.id ORDER BY g.id")]
+        "JOIN gacha_available a ON a.gacha_id = g.id "
+        "WHERE g.type != 1 ORDER BY g.id")]
     ids += [int(g) for g in _banner_config() if int(g) not in ids]
     ids = ids or [30110, 30111]
     now = _servertime()

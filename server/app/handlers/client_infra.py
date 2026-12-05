@@ -87,12 +87,19 @@ def handle_banner_url(payload: dict) -> dict:
 
 
 @registry.endpoint("tutorial")
+@registry.endpoint("tutorial/update_step")
 def handle_tutorial(payload: dict) -> dict:
+    from . import load as load_mod
     viewer_id = payload["viewer_id"]
+    step = int(payload.get("step") or payload.get("tutorial_step") or 0)
     full_state = state_store.get_state(viewer_id) or {}
-    full_state[TUTORIAL_STEP_KEY] = int(payload.get("step") or 0)
+    full_state[TUTORIAL_STEP_KEY] = step
+    data = load_mod.get_or_seed_data(full_state, viewer_id)
+    user_info = data.setdefault("user_info", {})
+    if step > int(user_info.get("tutorial_step") or 0):
+        user_info["tutorial_step"] = step
     state_store.save_state(viewer_id, full_state)
-    return _ok({})
+    return _ok({"step": int(user_info.get("tutorial_step") or step)})
 
 
 @registry.endpoint("tutorial/team_edit")

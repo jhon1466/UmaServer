@@ -405,14 +405,16 @@ def handle_pre_single_mode_index(payload: dict) -> dict:
     data = base.setdefault("data", {})
     data["default_running_style_array"] = []
 
+    if sanitize_injected_friends(full_state):
+        state_store.save_state(viewer_id, full_state)
     injected = full_state.get(FRIEND_SUPPORT_INJECT_KEY) or []
     for key in ("succession_trained_chara_data", "event_succession_trained_chara_data"):
         block = data.setdefault(key, {})
         block["succession_trained_chara_array"] = [
-            {**trained_chara._load_starter_trained_chara(e["viewer_id"])[0]}
-            for e in injected]
+            {**trained_chara._load_starter_trained_chara(e["viewer_id"])[0],
+             "trained_chara_id": (e.get("user_trained_chara") or {}).get("trained_chara_id") or (9001 + i)}
+            for i, e in enumerate(injected)]
         block["summary_user_info_array"] = copy.deepcopy(injected)
-    injected = full_state.get(FRIEND_SUPPORT_INJECT_KEY) or []
     fsc = data.setdefault("friend_support_card_data", {})
     fsc["summary_user_info_array"] = copy.deepcopy(injected)
     fsc["support_card_data_array"] = [copy.deepcopy(e["user_support_card"]) for e in injected]
@@ -440,6 +442,8 @@ def handle_friend_support_card_reload(payload: dict) -> dict:
     _ensure_default_friend(viewer_id, full_state)
     full_state = state_store.get_state(viewer_id) or full_state
 
+    if sanitize_injected_friends(full_state):
+        state_store.save_state(viewer_id, full_state)
     injected = full_state.get(FRIEND_SUPPORT_INJECT_KEY) or []
     excluded = {str(v) for v in (payload.get("exclude_viewer_id_array") or [])}
     remaining = [e for e in injected if str(e.get("viewer_id")) not in excluded]
@@ -508,7 +512,106 @@ _DEFAULT_FRIEND_CARDS = [
 ]
 
 
+FRIEND_DEFAULTS_SEEDED_KEY = "injected_friend_defaults_seeded"
+_FRIEND_TRAINED_CHARA_ID_BASE = 9001
+
+
+def _next_friend_ids(injected: list, card_id: int | None = None) -> tuple[int, int]:
+    default_slots = {cid: idx for idx, (cid, _) in enumerate(_DEFAULT_FRIEND_CARDS)}
+    reserved_vids = {_FRIEND_SENTINEL_VIEWER_BASE + i for i in range(len(_DEFAULT_FRIEND_CARDS))}
+    reserved_tcids = {_FRIEND_TRAINED_CHARA_ID_BASE + i for i in range(len(_DEFAULT_FRIEND_CARDS))}
+    used_vids = {int(e.get("viewer_id")) for e in injected
+                 if isinstance(e, dict) and isinstance(e.get("viewer_id"), int)}
+    used_tcids = {int((e.get("user_trained_chara") or {}).get("trained_chara_id"))
+                  for e in injected
+                  if isinstance(e, dict)
+                  and isinstance((e.get("user_trained_chara") or {}).get("trained_chara_id"), int)}
+    if card_id in default_slots:
+        idx = default_slots[card_id]
+        vid = _FRIEND_SENTINEL_VIEWER_BASE + idx
+        tcid = _FRIEND_TRAINED_CHARA_ID_BASE + idx
+        if vid not in used_vids and tcid not in used_tcids:
+            return vid, tcid
+    vid_floor = _FRIEND_SENTINEL_VIEWER_BASE + len(_DEFAULT_FRIEND_CARDS) - 1
+    tcid_floor = _FRIEND_TRAINED_CHARA_ID_BASE + len(_DEFAULT_FRIEND_CARDS) - 1
+    next_vid = max(used_vids | reserved_vids | {vid_floor}) + 1
+    next_tcid = max(used_tcids | reserved_tcids | {tcid_floor}) + 1
+    return next_vid, next_tcid
+
+
+def sanitize_injected_friends(full_state: dict) -> bool:
+    injected = full_state.get(FRIEND_SUPPORT_INJECT_KEY)
+    if not isinstance(injected, list) or not injected:
+        return False
+    default_by_vid = {
+        _FRIEND_SENTINEL_VIEWER_BASE + i: cid
+        for i, (cid, _) in enumerate(_DEFAULT_FRIEND_CARDS)
+    }
+    reserved_vids = set(default_by_vid)
+    reserved_tcids = {_FRIEND_TRAINED_CHARA_ID_BASE + i for i in range(len(_DEFAULT_FRIEND_CARDS))}
+    cleaned = []
+    seen_vids: set[int] = set()
+    seen_tcids: set[int] = set()
+    changed = False
+    for raw in injected:
+        if not isinstance(raw, dict):
+            changed = True
+            continue
+        usc = raw.get("user_support_card") if isinstance(raw.get("user_support_card"), dict) else {}
+        cid = usc.get("support_card_id") or raw.get("support_card_id")
+        if not cid or master_data.query_one("SELECT 1 FROM support_card_data WHERE id=?", (int(cid),)) is None:
+            changed = True
+            continue
+        cid = int(cid)
+        vid = raw.get("viewer_id")
+        if (not isinstance(vid, int) or isinstance(vid, bool) or vid in seen_vids
+                or (vid in default_by_vid and default_by_vid[vid] != cid)):
+            vid_floor = _FRIEND_SENTINEL_VIEWER_BASE + len(_DEFAULT_FRIEND_CARDS) - 1
+            vid = max(seen_vids | reserved_vids | {vid_floor}) + 1
+            changed = True
+        seen_vids.add(vid)
+        utc = raw.get("user_trained_chara") if isinstance(raw.get("user_trained_chara"), dict) else None
+        tcid = utc.get("trained_chara_id") if utc else None
+        if not isinstance(tcid, int) or isinstance(tcid, bool) or tcid in seen_tcids:
+            tcid_floor = _FRIEND_TRAINED_CHARA_ID_BASE + len(_DEFAULT_FRIEND_CARDS) - 1
+            tcid = max(seen_tcids | reserved_tcids | {tcid_floor}) + 1
+            changed = True
+        seen_tcids.add(tcid)
+        if raw.get("viewer_id") != vid:
+            raw["viewer_id"] = vid
+            changed = True
+        if raw.get("support_card_id") != cid:
+            raw["support_card_id"] = cid
+            changed = True
+        if isinstance(raw.get("circle_user"), dict) and raw["circle_user"].get("viewer_id") != vid:
+            raw["circle_user"]["viewer_id"] = vid
+            changed = True
+        if isinstance(raw.get("user_support_card"), dict):
+            if raw["user_support_card"].get("viewer_id") != vid:
+                raw["user_support_card"]["viewer_id"] = vid
+                changed = True
+            lb = raw["user_support_card"].get("limit_break_count")
+            if not isinstance(lb, int) or isinstance(lb, bool) or not 0 <= lb <= 4:
+                raw["user_support_card"]["limit_break_count"] = max(0, min(4, int(lb or 0)))
+                changed = True
+        if utc is not None:
+            if utc.get("viewer_id") != vid:
+                utc["viewer_id"] = vid
+                changed = True
+            if utc.get("trained_chara_id") != tcid:
+                utc["trained_chara_id"] = tcid
+                changed = True
+        cleaned.append(raw)
+    if changed:
+        full_state[FRIEND_SUPPORT_INJECT_KEY] = cleaned
+    return changed
+
+
 def _ensure_default_friend(viewer_id, full_state: dict) -> None:
+    if sanitize_injected_friends(full_state):
+        state_store.save_state(viewer_id, full_state)
+    if full_state.get(FRIEND_DEFAULTS_SEEDED_KEY):
+        return
     injected = full_state.get(FRIEND_SUPPORT_INJECT_KEY) or []
     have = {e.get("support_card_id") for e in injected}
     for card_id, name in _DEFAULT_FRIEND_CARDS:
@@ -518,6 +621,9 @@ def _ensure_default_friend(viewer_id, full_state: dict) -> None:
                                    level=_DEFAULT_FRIEND_LEVEL,
                                    limit_break_count=_DEFAULT_FRIEND_LIMIT_BREAK,
                                    name=name)
+    full_state = state_store.get_state(viewer_id) or full_state
+    full_state[FRIEND_DEFAULTS_SEEDED_KEY] = True
+    state_store.save_state(viewer_id, full_state)
 
 
 def inject_friend_support_card(viewer_id, support_card_id: int, level: int = None,
@@ -527,25 +633,27 @@ def inject_friend_support_card(viewer_id, support_card_id: int, level: int = Non
     if row is None:
         raise ValueError(f"no support_card_data row for id {support_card_id}")
     rarity = row["rarity"]
+    top = master_data.query_one(
+        "SELECT MAX(level) AS lv FROM support_card_level WHERE rarity=?", (rarity,))
+    max_level = (top["lv"] if top else None) or 1
     if level is None:
-        top = master_data.query_one(
-            "SELECT MAX(level) AS lv FROM support_card_level WHERE rarity=?", (rarity,))
-        level = (top["lv"] if top else None) or 1
+        level = max_level
+    else:
+        level = max(1, min(int(level), max_level))
     exp_row = master_data.query_one(
         "SELECT total_exp FROM support_card_level WHERE rarity=? AND level=?",
         (rarity, level))
     if exp_row is None:
         raise ValueError(f"no support_card_level row for rarity {rarity} level {level}")
-    limit_break_count = 4 if limit_break_count is None else limit_break_count
+    limit_break_count = 4 if limit_break_count is None else max(0, min(4, int(limit_break_count)))
 
     _TEMPLATE_CHARA_ID = 1032
     _TEMPLATE_DRESS_ID = 103201
-    _FRIEND_TRAINED_CHARA_ID_BASE = 9001
 
     full_state = state_store.get_state(viewer_id) or {}
+    sanitize_injected_friends(full_state)
     injected = full_state.setdefault(FRIEND_SUPPORT_INJECT_KEY, [])
-    friend_viewer_id = _FRIEND_SENTINEL_VIEWER_BASE + len(injected)
-    friend_trained_chara_id = _FRIEND_TRAINED_CHARA_ID_BASE + len(injected)
+    friend_viewer_id, friend_trained_chara_id = _next_friend_ids(injected, int(support_card_id))
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     entry = {
         "viewer_id": friend_viewer_id, "name": name,

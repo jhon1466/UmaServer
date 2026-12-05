@@ -304,6 +304,8 @@ def music_set(viewer, args):
 @op("friends.list")
 def friends_list(viewer, args):
     full_state = load(viewer)
+    if T.sanitize_injected_friends(full_state):
+        save(viewer, full_state)
     out = []
     for i, f in enumerate(full_state.get(T.FRIEND_SUPPORT_INJECT_KEY) or []):
         usc = f.get("user_support_card") or {}
@@ -327,6 +329,7 @@ def friends_add(viewer, args):
 @op("friends.remove", label="Remove friend cards")
 def friends_remove(viewer, args):
     full_state = load(viewer)
+    T.sanitize_injected_friends(full_state)
     lst = full_state.get(T.FRIEND_SUPPORT_INJECT_KEY) or []
     drop = set(ids_arg(args, "indexes"))
     full_state[T.FRIEND_SUPPORT_INJECT_KEY] = [f for i, f in enumerate(lst) if i not in drop]

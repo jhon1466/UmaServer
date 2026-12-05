@@ -824,7 +824,7 @@ def handle_change_lock_multi(payload: dict) -> dict:
     viewer_id = payload["viewer_id"]
     ids = _int_id_array(payload, "trained_chara_id_array")
     lock_flag = payload.get("lock_flag")
-    if ids is None or not isinstance(lock_flag, int) or isinstance(lock_flag, bool):
+    if ids is None or not isinstance(lock_flag, int) or isinstance(lock_flag, bool) or lock_flag < 0:
         return _refuse()
 
     _get_or_seed_roster(viewer_id)
@@ -835,7 +835,7 @@ def handle_change_lock_multi(payload: dict) -> dict:
         return _refuse()
 
     for i in ids:
-        by_id[i]["is_locked"] = 1 if lock_flag else 0
+        by_id[i]["is_locked"] = lock_flag
     full_state[ROSTER_KEY] = roster
     state_store.save_state(viewer_id, full_state)
     return _envelope({})

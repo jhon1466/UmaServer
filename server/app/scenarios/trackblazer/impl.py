@@ -537,8 +537,11 @@ def attach(response: dict, full_state: dict, chara_info: dict,
     data["free_data_set"] = build_free_data_set(full_state, chara_info,
                                                 command_info_array, endpoint)
     _stamp_achievement_id(data)
+    tail = (endpoint or "").rsplit("/", 1)[-1]
     climax = state(full_state).get("climax") or {}
-    if "pending_ranking" in climax:
+    if ("pending_ranking" in climax
+            and tail not in ("race_entry", "race_start", "race_end")
+            and int(chara_info.get("playing_state") or 0) not in (2, 3, 4)):
         chara_info["playing_state"] = 5
         data["chara_info"] = chara_info
     return response

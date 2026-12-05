@@ -495,6 +495,7 @@ def handle_friend_index(payload: dict) -> dict:
     st["last_checked_time"] = _now()
 
     from . import friends, single_mode_team
+    single_mode_team.sanitize_injected_friends(full_state)
     injected = full_state.get(single_mode_team.FRIEND_SUPPORT_INJECT_KEY) or []
     data = friends.build_index(viewer_id, full_state, copy.deepcopy(injected))
     state_store.save_state(viewer_id, full_state)
@@ -612,6 +613,8 @@ def handle_friend_search(payload: dict) -> dict:
     full_state = state_store.get_state(viewer_id) or {}
 
     from . import single_mode_team, trained_chara
+    if single_mode_team.sanitize_injected_friends(full_state):
+        state_store.save_state(viewer_id, full_state)
     injected = full_state.get(single_mode_team.FRIEND_SUPPORT_INJECT_KEY) or []
     match = next((e for e in injected if e["viewer_id"] == target_id), None)
     if match is None:
