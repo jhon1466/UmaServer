@@ -241,7 +241,9 @@ def hidden_scenarios() -> set[int]:
     every = {b["scenario_id"] for b in _scenario_bundles()} | _published()[1]
     if not every:
         return set()
-    return every - pack_scenarios()
+    from . import master_data
+    stocked = {r[0] for r in master_data.query("SELECT id FROM single_mode_scenario")}
+    return every - pack_scenarios() - stocked
 
 
 def _scenario_ref(node, hidden):
