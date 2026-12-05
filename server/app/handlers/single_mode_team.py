@@ -1761,6 +1761,25 @@ def _group_race_for_turn(chara_info: dict, group_id: int, turn, race_history=())
     return _race_info_for_program(pick["pid"])
 
 
+@functools.lru_cache(maxsize=4096)
+def _chara_program_for(chara_id: int, program_id: int) -> int:
+    row = master_data.query_one(
+        "SELECT p.id FROM single_mode_program p JOIN single_mode_chara_program cp "
+        "ON cp.program_group = p.program_group WHERE cp.chara_id=? AND p.base_program_id=? "
+        "ORDER BY p.id LIMIT 1", (int(chara_id), int(program_id)))
+    return int(row["id"]) if row else int(program_id)
+
+
+def _chara_program(chara_info: dict, program_id) -> int:
+    """The program this character actually runs for a route race (its own
+    variant when single_mode_chara_program gives it one, as the client shows)."""
+    try:
+        return _chara_program_for(int((chara_info or {}).get("card_id") or 0) // 100,
+                                  int(program_id or 0))
+    except Exception:  # noqa: BLE001 - older masters without the table
+        return int(program_id or 0)
+
+
 def _race_for_turn(chara_info: dict, turn, race_history=()) -> dict | None:
     route_ids = tuple(chara_info.get("route_race_id_array") or ())
     if not route_ids or turn is None:
@@ -1768,7 +1787,7 @@ def _race_for_turn(chara_info: dict, turn, race_history=()) -> dict | None:
     for t, cid, kind, _cv1 in _route_goal_rows(route_ids):
         if t == turn:
             if kind == "program":
-                return _race_info_for_program(cid)
+                return _race_info_for_program(_chara_program(chara_info, cid))
             return _group_race_for_turn(chara_info, cid, turn, race_history)
     return None
 
@@ -1834,6 +1853,30 @@ def _grade_tally(goal, race_history, all_goals=()) -> int:
     return tally
 
 
+@functools.lru_cache(maxsize=4096)
+def _program_base(program_id) -> int:
+    """Characters can run their own copy of a route race (single_mode_chara_program:
+    e.g. chara 1057 runs Satsuki Sho as program 1139, base 163). The client sends
+    the variant id while the route goal names the base one; compare on the base."""
+    try:
+        pid = int(program_id or 0)
+    except (TypeError, ValueError):
+        return 0
+    if pid <= 0:
+        return 0
+    row = master_data.query_one(
+        "SELECT base_program_id FROM single_mode_program WHERE id=?", (pid,))
+    return int(row["base_program_id"] or pid) if row else pid
+
+
+def _same_program(a, b) -> bool:
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    return _program_base(a) == _program_base(b) != 0
+
+
 def _goal_is_cleared(goal, chara_info: dict, race_history, all_goals=()) -> bool:
     _turn, _sort, ctype, cid, cv1, cv2 = goal
     own = scenarios.for_chara(chara_info).goal_condition(chara_info, goal)
@@ -1845,7 +1888,7 @@ def _goal_is_cleared(goal, chara_info: dict, race_history, all_goals=()) -> bool
         return _grade_tally(goal, race_history, all_goals) >= (cv2 or 1)
     after, by = _goal_window(goal, all_goals) if all_goals else (None, None)
     for h in race_history or ():
-        if h.get("program_id") != cid:
+        if not _same_program(h.get("program_id"), cid):
             continue
         if after is not None:
             ht = h.get("turn")
@@ -2814,14 +2857,14 @@ def _is_goal_race(chara_info: dict, program_id, turn, race_history=()) -> bool:
         for t, cid, kind, _cv1 in _route_goal_rows(route_ids):
             if t != turn:
                 continue
-            if kind == "program" and cid == pid:
+            if kind == "program" and _same_program(cid, pid):
                 return True
             if kind == "group" and master_data.query_one(
                     "SELECT 1 FROM single_mode_race_group WHERE race_group_id=? AND race_program_id=?",
                     (cid, pid)):
                 return True
     goal = _race_for_turn(chara_info, turn, race_history) if chara_info else None
-    return bool(goal and goal.get("program_id") == program_id)
+    return bool(goal and _same_program(goal.get("program_id"), program_id))
 
 
 def _voluntary_race_event(full_state: dict, chara_info: dict, program_id, rank):
@@ -3460,6 +3503,39 @@ def _rivals_for_turn(rows, turn: int) -> list:
     return [row for _rank, row in best.values()]
 
 
+def _npc_only_rival(npc: dict, out_index: int = 0) -> dict | None:
+    chara_id = int(npc.get("chara_id") or npc.get("rival_chara_id") or 0)
+    dress = int(npc.get("race_dress_id") or 0)
+    if not chara_id or not dress:
+        return None
+    return {
+        "viewer_id": 0, "trainer_name": "", "owner_viewer_id": 0,
+        "trained_chara_id": _MOB_ID_BASE + int(npc.get("id") or 0) * 100 + out_index,
+        "single_mode_chara_id": chara_id,
+        "nickname_id": 0, "card_id": 0, "mob_id": 0,
+        "chara_id": chara_id,
+        "race_dress_id": dress,
+        "rarity": 1, "talent_level": 1, "skill_array": _npc_skills(npc),
+        "speed": max(1, npc.get("speed") or 100), "stamina": max(1, npc.get("stamina") or 100),
+        "power": max(1, npc.get("pow") or 100), "guts": max(1, npc.get("guts") or 100),
+        "wiz": max(1, npc.get("wiz") or 100),
+        "running_style": _npc_running_style(npc),
+        "proper_distance_short": npc.get("proper_distance_short") or 1,
+        "proper_distance_mile": npc.get("proper_distance_mile") or 1,
+        "proper_distance_middle": npc.get("proper_distance_middle") or 1,
+        "proper_distance_long": npc.get("proper_distance_long") or 1,
+        "proper_running_style_nige": npc.get("proper_running_style_nige") or 1,
+        "proper_running_style_senko": npc.get("proper_running_style_senko") or 1,
+        "proper_running_style_sashi": npc.get("proper_running_style_sashi") or 1,
+        "proper_running_style_oikomi": npc.get("proper_running_style_oikomi") or 1,
+        "proper_ground_turf": npc.get("proper_ground_turf") or 1,
+        "proper_ground_dirt": npc.get("proper_ground_dirt") or 1,
+        "motivation": random.randint(npc.get("motivation_min", 1) or 1,
+                                     npc.get("motivation_max", 4) or 4),
+        "fans": 0, "wins": 0, "win_saddle_id_array": [],
+    }
+
+
 def _scripted_rivals(chara_info: dict, program_id, limit: int) -> list:
     player_chara = (chara_info.get("card_id") or 0) // 100
     if not player_chara or not program_id or limit <= 0:
@@ -3499,6 +3575,17 @@ def _scripted_rivals(chara_info: dict, program_id, limit: int) -> list:
             continue
         uma = _uma_for_chara(uma_pool, npc)
         if uma is None:
+            # NPC-only rivals (no playable card, e.g. Katsuragi Ace in Mr. C.B.'s
+            # Satsuki Sho, program 1139) are part of the race's scripted story:
+            # the client waits for them in the field and never starts the race
+            # if they are dropped. Field them straight from single_mode_npc.
+            opp = _npc_only_rival(npc, out_index=len(out))
+            if opp is None:
+                log.warning("scripted rival %s (npc %s) for program %s has no race data "
+                            "-- left out of the field", npc.get("rival_chara_id"),
+                            npc.get("id"), program_id)
+                continue
+            out.append(_apply_field_rules(opp, npc, rules, rng, trim_skills=False))
             continue
         out.append(_apply_field_rules(_mob_opponent_from_npc(npc, uma, i), npc, rules, rng,
                                       trim_skills=False))
@@ -5462,7 +5549,7 @@ def handle_ura_race_out(payload: dict) -> dict:
                         log.exception("unique skill level event failed post-race; skipping")
             sort_id = next((s for t, s, ct, cid, _c1, _c2
                             in _route_all_goals(tuple(chara_info.get("route_race_id_array") or ()))
-                            if ct == 1 and cid == race_ctx.get("program_id")), None)
+                            if ct == 1 and _same_program(cid, race_ctx.get("program_id"))), None)
             if sort_id is not None:
                 _mark_goal_progress(response, chara_info,
                                     career["data"].get("race_history", []), sort_id,

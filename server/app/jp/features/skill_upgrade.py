@@ -50,17 +50,30 @@ def available() -> bool:
     return master_data.has_table("skill_upgrade_condition")
 
 
-@functools.lru_cache(maxsize=1)
+_JP_CONN = None
+_JP_KEY = None
+
+
 def _jp_master():
     import sqlite3
     from pathlib import Path
     path = master_data.MASTER_MDB_PATH.as_posix().replace(
         "UmamusumePrettyDerby/UmamusumePrettyDerby_Data",
         "UmamusumePrettyDerby_Jpn/UmamusumePrettyDerby_Jpn_Data")
-    if not Path(path).is_file():
-        return None
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
+    global _JP_CONN, _JP_KEY
+    if _JP_KEY == path:
+        return _JP_CONN
+    conn = None
+    if Path(path).is_file():
+        try:
+            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            conn.execute("SELECT 1 FROM text_data LIMIT 1")
+        except sqlite3.Error:
+            log.warning("skill evolution: JP master.mdb at %s unreadable; using the "
+                        "local master for names", path)
+            conn = None
+    _JP_CONN, _JP_KEY = conn, path
     return conn
 
 
