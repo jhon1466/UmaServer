@@ -802,8 +802,8 @@ pub async fn manager_start(app: AppHandle, m: State<'_, Manager>) -> Result<Stri
             .map_err(|e| format!("Error al lanzar el servidor: {e}"))?;
         *m.server.lock().unwrap() = Some(child);
 
-        // Wait up to 15 seconds for both ports
-        for _ in 0..30 {
+        // Wait up to 45 seconds for both ports (CDN check + uvicorn boot)
+        for _ in 0..90 {
             tokio::time::sleep(Duration::from_millis(500)).await;
             if port_open(admin_port) && port_open(game_port) {
                 progress(
@@ -817,6 +817,17 @@ pub async fn manager_start(app: AppHandle, m: State<'_, Manager>) -> Result<Stri
                     ),
                 );
                 return Ok("Servidor iniciado correctamente.".into());
+            }
+            if let Ok(mut guard) = m.server.lock() {
+                if let Some(ref mut ch) = *guard {
+                    if let Ok(Some(status)) = ch.try_wait() {
+                        *guard = None;
+                        return Err(format!(
+                            "El servidor se cerró inesperadamente al iniciar (código {:?}). Revisa el registro.",
+                            status.code()
+                        ));
+                    }
+                }
             }
         }
 

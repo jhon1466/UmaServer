@@ -597,11 +597,11 @@ GLOBAL_CDN_MANIFEST = ("https://assets-umamusume-en.akamaized.net/dl/vertical/{}
                        "/manifests/manifestdat/root.manifest.bsv.lz4")
 
 
-def _cdn_has(version: int) -> bool:
+def _cdn_has(version: int, timeout: float = 2.5) -> bool:
     req = urllib.request.Request(GLOBAL_CDN_MANIFEST.format(version), method="HEAD",
                                  headers={"User-Agent": "UmaServer"})
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status == 200
     except Exception:
         return False
@@ -613,6 +613,8 @@ def update_resource_version() -> None:
     -- so it never advanced past the value in client_config.json and new
     banners/content never appeared. Look up the newest data version published
     on the official CDN and announce that instead."""
+    from concurrent.futures import ThreadPoolExecutor
+
     step("Game data version")
     cfg_path = SERVER / "client_config.json"
     try:
@@ -625,16 +627,20 @@ def update_resource_version() -> None:
         say(f"  {current}: CDN not reachable, keeping it")
         return
     best = current
-    for stride, span in ((100, 30), (10, 9), (1, 9)):
-        base, misses = best, 0
-        for i in range(1, span + 1):
-            candidate = base + stride * i
-            if _cdn_has(candidate):
-                best, misses = candidate, 0
-            else:
-                misses += 1
-                if stride == 100 and misses >= 3:
-                    break
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        # Step by 100 in parallel batches of 3 until 3 consecutive misses
+        for offset in range(0, 30, 3):
+            batch = [best + 100 * (i + 1) for i in range(3)]
+            hits = [c for c, ok in zip(batch, pool.map(_cdn_has, batch)) if ok]
+            if not hits:
+                break
+            best = max(hits)
+        # Fine-tune +10..+90 then +1..+9 in one parallel burst each
+        for stride in (10, 1):
+            batch = [best + stride * i for i in range(1, 10)]
+            hits = [c for c, ok in zip(batch, pool.map(_cdn_has, batch)) if ok]
+            if hits:
+                best = max(hits)
     if best == current:
         say(f"  {current}: up to date")
         return

@@ -184,8 +184,13 @@ def is_trainee_chara(chara_id) -> bool:
 
 @functools.lru_cache(maxsize=1)
 def drawable_charas() -> frozenset:
-    return frozenset(int(r["chara_id"]) for r in
-                     query("SELECT DISTINCT chara_id FROM card_data"))
+    return frozenset(
+        int(r["chara_id"])
+        for r in query(
+            "SELECT DISTINCT chara_id FROM card_data "
+            "UNION SELECT DISTINCT chara_id FROM dress_data WHERE chara_id >= 2000"
+        )
+    )
 
 
 def has_portrait_art(chara_id) -> bool:
