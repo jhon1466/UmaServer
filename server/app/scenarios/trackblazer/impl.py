@@ -266,7 +266,7 @@ def ensure_climax_field(full_state: dict, chara_info: dict) -> list:
     player = int(chara_info.get("card_id") or 0) // 100
     pool = [int(r["id"]) for r in master_data.query(
         "SELECT id, chara_id FROM single_mode_npc WHERE id % 1000 = 900 ORDER BY id")
-        if int(r["chara_id"]) != player and master_data.has_portrait_art(r["chara_id"])]
+        if int(r["chara_id"]) != player and int(r["chara_id"]) in master_data.drawable_charas()]
     rng = random.Random((player << 8) ^ 0x7B7B)
     want = _CLIMAX_FIELD_SIZE - len(_FIXED_CLIMAX_NPCS)
     draw = rng.sample(pool, min(want, len(pool)))
@@ -376,7 +376,7 @@ def _drawable_chara_pool(player: int) -> list:
     return [int(r["chara_id"]) for r in master_data.query(
         "SELECT DISTINCT chara_id FROM single_mode_npc WHERE id % 1000 = 900 "
         "ORDER BY chara_id")
-        if int(r["chara_id"]) != player and master_data.has_portrait_art(r["chara_id"])]
+        if int(r["chara_id"]) != player and int(r["chara_id"]) in master_data.drawable_charas()]
 
 
 def tick(full_state: dict, chara_info: dict) -> bool:

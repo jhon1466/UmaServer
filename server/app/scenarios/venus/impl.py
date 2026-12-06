@@ -576,9 +576,10 @@ def race_field(full_state: dict, chara_info: dict, program_id: int, count: int) 
         if row and chara != trainee:
             out.append(_named_opponent(row, factor, rng, len(out)))
     from ... import master_data
+    drawable = master_data.drawable_charas()
     pool = [int(r["chara_id"]) for r in master_data.query(
         "SELECT chara_id FROM single_mode_npc WHERE id % 1000 = 900 AND chara_id BETWEEN 1000 AND 1999")]
-    pool = sorted(c for c in set(pool) if c != trainee)
+    pool = sorted(c for c in set(pool) if c != trainee and c in drawable)
     rng.shuffle(pool)
     want = max(0, min(count - len(out), NAMED_COUNT[group]))
     for row in _named_rows(pool[:want]):

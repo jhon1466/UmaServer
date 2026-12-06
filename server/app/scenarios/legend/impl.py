@@ -872,10 +872,11 @@ def race_field(full_state: dict, chara_info: dict, program_id: int, count: int) 
     for chara, p in regulars.items():
         if chara != trainee and rng.random() < p:
             named.append(chara)
+    drawable = master_data.drawable_charas()
     pool = sorted(int(r["chara_id"]) for r in master_data.query(
         "SELECT chara_id FROM single_mode_npc WHERE npc_group_id=0 AND id = chara_id * 10 "
         "AND chara_id BETWEEN 1000 AND 1999"))
-    pool = [c for c in pool if c != trainee and c not in named and c != ALMOND_EYE]
+    pool = [c for c in pool if c != trainee and c not in named and c != ALMOND_EYE and c in drawable]
     rng.shuffle(pool)
     want = min(count - len(out), NAMED_COUNT[group])
     named += pool[:max(0, want - len(named))]

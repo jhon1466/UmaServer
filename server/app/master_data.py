@@ -182,19 +182,24 @@ def is_trainee_chara(chara_id) -> bool:
     return TRAINEE_CHARA_MIN <= int(chara_id or 0) <= TRAINEE_CHARA_MAX
 
 
-@functools.lru_cache(maxsize=1)
+@context_cache(maxsize=1)
 def drawable_charas() -> frozenset:
     return frozenset(
+        int(r["chara_id"]) for r in query("SELECT DISTINCT chara_id FROM card_data")
+    )
+
+
+@context_cache(maxsize=1)
+def _npc_portrait_charas() -> frozenset:
+    return frozenset(
         int(r["chara_id"])
-        for r in query(
-            "SELECT DISTINCT chara_id FROM card_data "
-            "UNION SELECT DISTINCT chara_id FROM dress_data WHERE chara_id >= 2000"
-        )
+        for r in query("SELECT DISTINCT chara_id FROM dress_data WHERE chara_id >= 2000")
     )
 
 
 def has_portrait_art(chara_id) -> bool:
-    return int(chara_id or 0) in drawable_charas()
+    cid = int(chara_id or 0)
+    return cid in drawable_charas() or cid in _npc_portrait_charas()
 
 
 @functools.lru_cache(maxsize=4096)
