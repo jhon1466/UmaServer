@@ -310,7 +310,7 @@ _BUFF_APTITUDES = {
 }
 
 
-@functools.lru_cache(maxsize=1)
+@master_data.context_cache(maxsize=1)
 def _scheduled_buffs() -> tuple:
     if not master_data.has_table("single_mode_chara_effect_buff"):
         return ()
@@ -318,18 +318,31 @@ def _scheduled_buffs() -> tuple:
         "SELECT * FROM single_mode_chara_effect_buff ORDER BY id"))
 
 
+def _buff_turn_window(row: dict) -> tuple[int, int]:
+    if "start_turn" in row and "end_turn" in row:
+        return int(row["start_turn"] or 0), int(row["end_turn"] or 0)
+    t = int(row.get("turn") or 0)
+    return t, t
+
+
 def _active_buffs(chara_info: dict) -> list:
     chara_id = (chara_info.get("card_id") or 0) // 100
     turn = chara_info.get("turn")
     if not chara_id or turn is None:
         return []
-    return [r for r in _scheduled_buffs()
-            if r["chara_id"] == chara_id and r["start_turn"] <= turn <= r["end_turn"]]
+    out = []
+    for r in _scheduled_buffs():
+        if r.get("chara_id") != chara_id:
+            continue
+        start, end = _buff_turn_window(r)
+        if start <= turn <= end:
+            out.append(r)
+    return out
 
 
 def sync_scheduled(chara_info: dict) -> None:
     chara_id = (chara_info.get("card_id") or 0) // 100
-    rows = [r for r in _scheduled_buffs() if r["chara_id"] == chara_id]
+    rows = [r for r in _scheduled_buffs() if r.get("chara_id") == chara_id]
     if not rows:
         return
     active = {r["effect_id"] for r in _active_buffs(chara_info)}
@@ -342,11 +355,13 @@ def sync_scheduled(chara_info: dict) -> None:
 
 def apply_race_buffs(race_chara: dict, program_id: int | None) -> None:
     for r in _active_buffs(race_chara):
-        if r["program_id"] and r["program_id"] != program_id:
+        if r.get("program_id") and r["program_id"] != program_id:
             continue
         for key, col in _BUFF_STATS.items():
-            if r[col]:
-                race_chara[key] = max(1, (race_chara.get(key) or 0) + r[col])
+            val = r.get(col)
+            if val:
+                race_chara[key] = max(1, (race_chara.get(key) or 0) + val)
         for key, col in _BUFF_APTITUDES.items():
-            if r[col]:
-                race_chara[key] = max(1, min(8, (race_chara.get(key) or 1) + r[col]))
+            val = r.get(col)
+            if val:
+                race_chara[key] = max(1, min(8, (race_chara.get(key) or 1) + val))
