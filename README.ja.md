@@ -17,6 +17,7 @@
 
 <a href="https://github.com/jhon1466/UmaServer/releases/latest"><img src="https://img.shields.io/badge/UmaPS%E3%82%92%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89-ec4899?style=plastic&logo=github&logoColor=white" alt="UmaPSをダウンロード" /></a>
 <a href="https://discord.gg/sfPVdxpv98"><img src="https://img.shields.io/badge/Discord%E3%81%AB%E5%8F%82%E5%8A%A0-5865F2?style=plastic&logo=discord&logoColor=white" alt="Discord" /></a>
+<a href="https://ko-fi.com/jhon1466"><img src="https://img.shields.io/badge/Ko--fi%20%E3%81%A7%E6%94%AF%E6%8F%B4-FF5E5B?style=plastic&logo=ko-fi&logoColor=white" alt="Ko-fi で支援" /></a>
 
 [Español](README.md) · [English](README.en.md) · [简体中文](README.zh.md) · **日本語**
 

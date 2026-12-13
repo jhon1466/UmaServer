@@ -17,6 +17,7 @@
 
 <a href="https://github.com/jhon1466/UmaServer/releases/latest"><img src="https://img.shields.io/badge/Download%20UmaPS-ec4899?style=plastic&logo=github&logoColor=white" alt="Download UmaPS" /></a>
 <a href="https://discord.gg/sfPVdxpv98"><img src="https://img.shields.io/badge/Join%20Discord-5865F2?style=plastic&logo=discord&logoColor=white" alt="Discord" /></a>
+<a href="https://ko-fi.com/jhon1466"><img src="https://img.shields.io/badge/Support%20me%20on%20Ko--fi-FF5E5B?style=plastic&logo=ko-fi&logoColor=white" alt="Support me on Ko-fi" /></a>
 
 [Español](README.md) · **English** · [简体中文](README.zh.md) · [日本語](README.ja.md)
 
