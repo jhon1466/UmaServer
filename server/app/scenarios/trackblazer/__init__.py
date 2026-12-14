@@ -183,6 +183,45 @@ class Trackblazer(Scenario):
     def rival_race_info(self, full_state, chara_info, turn, program_id):
         return impl.rival_for_turn(full_state, chara_info, turn, program_id)
 
+    def race_field_for(self, viewer_id, chara_info, program_id, count):
+        if not program_id or count <= 0:
+            return None
+        from ... import master_data
+        from ...handlers import single_mode_team as smt, trained_chara
+        full_state = smt.state_store.get_state(viewer_id) or {}
+        turn = int((chara_info or {}).get("turn") or 0)
+        rival_charas = impl.rival_charas_for_program(full_state, program_id, turn)
+        if not rival_charas:
+            return None
+        player_chara = int((chara_info or {}).get("card_id") or 0) // 100
+        rules = smt._field_rules(program_id, turn)
+        rng = smt._field_rng(chara_info, program_id, "tb_rival")
+        uma_pool = trained_chara._UMA_DATA
+        out, placed = [], set()
+        for cid in rival_charas:
+            if cid == player_chara or cid in placed or len(out) >= count:
+                continue
+            raw = master_data.query_one(
+                "SELECT * FROM single_mode_npc WHERE id=?", (int(cid) * 1000 + 900,))
+            if raw is None:
+                continue
+            npc = dict(raw)
+            npc["rival_chara_id"] = int(cid)
+            uma = smt._uma_for_chara(uma_pool, npc)
+            opp = (smt._mob_opponent_from_npc(npc, uma, len(out)) if uma is not None
+                   else smt._npc_only_rival(npc, out_index=len(out)))
+            if opp is None:
+                continue
+            out.append(smt._apply_field_rules(opp, npc, rules, rng, trim_skills=False))
+            placed.add(cid)
+        if not out:
+            return None
+        if len(out) < count:
+            out += smt._mob_opponents(
+                chara_info, count - len(out), exclude_charas=placed,
+                program_id=program_id, named_taken=len(out))
+        return out[:count]
+
     def snapshot(self, full_state: dict) -> dict:
         st = impl.state(full_state)
         legs = (st.get("climax") or {}).get("results") or []

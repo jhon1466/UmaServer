@@ -349,6 +349,7 @@ def climax_ranking(full_state: dict) -> int:
 
 
 RIVAL_FIRST_TURN = 15
+RIVAL_LAST_TURN = 72
 RIVAL_CHANCE = 0.80
 RIVAL_WIN_STAT_BONUS = 5
 RIVAL_WIN_STAT_COUNT = 2
@@ -411,7 +412,9 @@ def _turn_race_programs(chara_info: dict, turn) -> list:
 def rival_for_turn(full_state: dict, chara_info: dict, turn, program_id=None) -> list:
     st = state(full_state)
     turn = int(turn or 0)
-    if turn < RIVAL_FIRST_TURN:
+    if turn < RIVAL_FIRST_TURN or turn > RIVAL_LAST_TURN:
+        if (st.get("rival") or {}).get("array"):
+            st["rival"] = {"turn": turn, "array": []}
         return []
     rival = st.get("rival") or {}
     if int(rival.get("turn") or 0) == turn:
@@ -421,6 +424,8 @@ def rival_for_turn(full_state: dict, chara_info: dict, turn, program_id=None) ->
         programs = [program_id]
     candidates = []
     for pid in programs:
+        if 2301 <= int(pid) <= 2541:
+            continue
         course = _program_course(pid)
         if grade_of(pid) not in _GRADED or course is None:
             continue
@@ -442,12 +447,19 @@ def rival_for_turn(full_state: dict, chara_info: dict, turn, program_id=None) ->
     return list(array)
 
 
-def is_rival_race(full_state: dict, program_id, turn) -> bool:
+def rival_charas_for_program(full_state: dict, program_id, turn) -> list:
+    turn = int(turn or 0)
+    if turn < RIVAL_FIRST_TURN or turn > RIVAL_LAST_TURN:
+        return []
     rival = state(full_state).get("rival") or {}
-    if int(rival.get("turn") or 0) != int(turn or 0):
-        return False
-    return any(int(e.get("program_id") or 0) == int(program_id or 0)
-               for e in rival.get("array") or [])
+    if int(rival.get("turn") or 0) != turn:
+        return []
+    return [int(e["chara_id"]) for e in rival.get("array") or []
+            if int(e.get("program_id") or 0) == int(program_id or 0) and e.get("chara_id")]
+
+
+def is_rival_race(full_state: dict, program_id, turn) -> bool:
+    return bool(rival_charas_for_program(full_state, program_id, turn))
 
 
 def rival_win_reward(full_state: dict, chara_info: dict, program_id) -> dict:
