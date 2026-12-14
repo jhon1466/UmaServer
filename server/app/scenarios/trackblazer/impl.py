@@ -315,7 +315,10 @@ def record_climax_leg(full_state: dict, chara_info: dict, turn: int,
     climax["pending_ranking_turn"] = int(turn)
 
 
-_RANKING_HELD_ENDPOINTS = ("race_end", "race_out")
+_RANKING_HELD_ENDPOINTS = (
+    "load", "race_entry", "race_start", "change_running_style",
+    "race_end", "race_out",
+)
 
 
 def promote_ranking(full_state: dict, endpoint: str = "") -> bool:

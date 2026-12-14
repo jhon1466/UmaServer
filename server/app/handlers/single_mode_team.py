@@ -1284,6 +1284,22 @@ def _resume_race_on_load(endpoint: str, data: dict, full_state: dict) -> None:
         return
     ctx = full_state.get(RACE_CTX_KEY) or {}
     rsi = ctx.get("race_start_info")
+    if ctx.get("end_committed") and int(ci.get("state") or 0) == 3:
+        smlc = data.get("single_mode_load_common")
+        for holder in (h for h in (data, smlc) if isinstance(h, dict)):
+            hci = holder.get("chara_info")
+            if isinstance(hci, dict):
+                hci["playing_state"] = 5
+                hci["race_program_id"] = 0
+        stored_ci = ((full_state.get(STATE_KEY) or {}).get("data") or {}).get("chara_info")
+        if isinstance(stored_ci, dict):
+            stored_ci["playing_state"] = 5
+            stored_ci["race_program_id"] = 0
+        full_state.pop(RACE_CTX_KEY, None)
+        log.info("load: final race program %s (turn %s) already committed with state=3 -- "
+                 "advancing to career finish instead of replaying",
+                 ctx.get("program_id"), ctx.get("turn"))
+        return
     resumable = bool(rsi) and ctx.get("turn") == ci.get("turn")
     stranded = int(ci.get("playing_state") or 0) in _RACE_PLAYING_STATES
     if not resumable and not stranded:

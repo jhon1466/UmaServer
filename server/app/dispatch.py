@@ -456,7 +456,9 @@ def handle_decoded(endpoint_path: str, payload: dict, presented_sid: bytes | Non
 
     if (os.environ.get("UMA_DEBUG_RESPONSES", "1") != "0"
             and endpoint.startswith("single_mode")
-            and any(call in endpoint for call in ("check_event", "exec_command", "get_choice_reward", "load"))):
+            and any(call in endpoint for call in (
+                "check_event", "exec_command", "get_choice_reward", "load",
+                "race_entry", "race_start", "race_end", "race_out"))):
         try:
             import json as _json, os as _os
             _dbg = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.dirname(__file__))), "debug_responses")
