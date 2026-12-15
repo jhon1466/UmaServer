@@ -140,12 +140,16 @@ def ticket_mission_active(row, now: int) -> bool | None:
     run = active()
     if not run or row["condition_type"] != 200012 or row["condition_value_1"] != run["champions_id"]:
         return None
-    win = layout(run["start"], run["end"])["windows"]
+    if run.get("source") == "master":
+        return None
+    win = windows_for(run)
     if not win["round1"][0] <= now < win["round2"][1]:
         return False
     from . import master_data as M
     ids = [r["id"] for r in M.query("SELECT id FROM mission_data WHERE condition_type=200012 "
                                      "AND condition_value_1=? ORDER BY id", (run["champions_id"],))]
+    if not ids:
+        return False
     day = lambda t: (t - 22 * 3600) // 86400
     k = min(len(ids) - 1, max(0, day(now) - day(win["round1"][0])))
     return row["id"] == ids[k]
@@ -171,18 +175,74 @@ def served_time(real: float | None = None) -> int | None:
     return int(hw) if hw > t else None
 
 
-def active() -> dict | None:
+def _master_windows(cm_id: int, start: int, end: int) -> dict[str, tuple[int, int]]:
+    from . import master_data as M
+    rows = M.query(
+        "SELECT round, round_detail, start_date, end_date, interval_start_time, interval_end_time "
+        "FROM champions_round_schedule WHERE champions_id=?",
+        (cm_id,),
+    )
+    by_key = {(int(r["round"]), int(r["round_detail"])): r for r in rows}
+    if not {(0, 0), (1, 0), (2, 0), (3, 1), (3, 2), (3, 3)}.issubset(by_key):
+        return layout(start, end)["windows"]
+    r0, r1, r2 = by_key[(0, 0)], by_key[(1, 0)], by_key[(2, 0)]
+    r31, r32, r33 = by_key[(3, 1)], by_key[(3, 2)], by_key[(3, 3)]
+    win: dict[str, tuple[int, int]] = {
+        "league": (int(r0["start_date"]), int(r0["end_date"]) + 1),
+        "round1": (int(r1["start_date"]), int(r1["end_date"]) + 1),
+    }
+    r2_start = int(r2["start_date"])
+    if int(r1["interval_end_time"]) > int(r1["interval_start_time"]):
+        win["round1_tally"] = (int(r1["interval_start_time"]), int(r1["interval_end_time"]) + 1)
+        r2_start = max(r2_start, int(r1["interval_end_time"]) + 1)
+    win["round2"] = (r2_start, int(r2["end_date"]) + 1)
+    f1_start = int(r31["start_date"])
+    if int(r2["interval_end_time"]) > int(r2["interval_start_time"]):
+        win["round2_tally"] = (int(r2["interval_start_time"]), int(r2["interval_end_time"]) + 1)
+        f1_start = max(f1_start, int(r2["interval_end_time"]) + 1)
+    win["final_entry"] = (f1_start, int(r31["end_date"]) + 1)
+    win["final_race"] = (int(r32["start_date"]), int(r32["end_date"]) + 1)
+    win["final_result"] = (int(r33["start_date"]), int(r33["end_date"]) + 1)
+    win["ended"] = (int(r33["end_date"]) + 1, 2 ** 31 - 1)
+    return win
+
+
+def windows_for(run: dict) -> dict[str, tuple[int, int]]:
+    return run.get("windows") or layout(run["start"], run["end"])["windows"]
+
+
+def active(include_master: bool = True) -> dict | None:
     data = load()
     run = data.get("run")
-    if not run or (data.get("clock") or {}).get("mode") != "cm":
+    if run and (data.get("clock") or {}).get("mode") == "cm":
+        return run
+    if not include_master:
         return None
-    return run
+    from . import master_data as M, patch
+    if not M.has_table("champions_schedule"):
+        return None
+    now = patch._servertime()
+    row = M.query_one(
+        "SELECT id, start_date, end_date FROM champions_schedule "
+        "WHERE start_date<=? AND end_date>=? ORDER BY id DESC LIMIT 1",
+        (now, now),
+    )
+    if not row:
+        return None
+    cm_id, start_ts, end_ts = int(row["id"]), int(row["start_date"]), int(row["end_date"])
+    return {
+        "champions_id": cm_id,
+        "start": start_ts,
+        "end": end_ts,
+        "run_id": f"master-{cm_id}-{start_ts}",
+        "source": "master",
+        "windows": _master_windows(cm_id, start_ts, end_ts),
+    }
 
 
 def stage_at(run: dict, ts: int) -> str:
-    win = layout(run["start"], run["end"])["windows"]
-    for name in STAGE_NAMES:
-        a, b = win[name]
+    win = windows_for(run)
+    for name, (a, b) in win.items():
         if a <= ts < b:
             return name
     return "league" if ts < run["start"] else "ended"
@@ -198,7 +258,8 @@ def current_stage(now: int | None = None) -> str | None:
 
 
 def _now_served() -> int:
-    return served_time() or int(time.time())
+    from . import patch
+    return served_time() or patch._servertime()
 
 
 def _hold_for(run: dict, stage: str, now: int | None = None) -> int | None:
@@ -240,9 +301,9 @@ def start(champions_id: int, stage_len: int = DEFAULT_STAGE_LEN, hold: bool = Tr
 
 
 def goto(stage: str) -> dict:
-    run = active()
+    run = active(include_master=False)
     if not run:
-        raise ValueError("No Champions Meeting is running")
+        raise ValueError("No manual Champions Meeting override is running")
     if stage not in STAGE_NAMES:
         raise ValueError(f"Unknown stage {stage}")
     a, _ = layout(run["start"], run["end"])["windows"][stage]
@@ -257,9 +318,10 @@ def goto(stage: str) -> dict:
 
 
 def advance() -> dict:
-    stage = current_stage()
-    if stage is None:
-        raise ValueError("No Champions Meeting is running")
+    run = active(include_master=False)
+    if not run:
+        raise ValueError("No manual Champions Meeting override is running")
+    stage = stage_at(run, _now_served())
     i = STAGE_NAMES.index(stage)
     if i + 1 >= len(STAGE_NAMES):
         raise ValueError("The CM has ended")
@@ -267,9 +329,9 @@ def advance() -> dict:
 
 
 def set_hold(hold: bool) -> dict:
-    run = active()
+    run = active(include_master=False)
     if not run:
-        raise ValueError("No Champions Meeting is running")
+        raise ValueError("No manual Champions Meeting override is running")
     data = dict(load())
     now = _now_served()
     data["run"] = dict(run, hold=bool(hold))
@@ -343,9 +405,11 @@ def status() -> dict:
     out = {"running": bool(run), "served_time": now, "real_time": int(time.time()),
            "clock": data.get("clock") or {}, "pool": pool_config(), "options": options()}
     if run:
-        lay = layout(run["start"], run["end"])
+        win = windows_for(run)
         stage = stage_at(run, now)
-        out.update(run=run, stage=stage, stage_len=lay["stage_len"],
-                   windows={k: list(v) for k, v in lay["windows"].items()},
-                   stage_ends_in=max(0, lay["windows"][stage][1] - now))
+        end_ts = win[stage][1] if stage in win else run["end"] + 1
+        out.update(run=run, stage=stage, stage_len=(run["end"] - run["start"] + 1) // 6,
+                   source=run.get("source", "manual"),
+                   windows={k: list(v) for k, v in win.items()},
+                   stage_ends_in=max(0, end_ts - now))
     return out

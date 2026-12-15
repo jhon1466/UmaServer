@@ -71,6 +71,8 @@ def teams(snapshot: str) -> tuple:
     keys = snapshot_course_keys(snapshot)
     with _lock:
         path = corpus_root() / snapshot / "teams.jsonl.gz"
+        if not path.exists():
+            return ()
         rows = []
         with gzip.open(path, "rt") as fh:
             for line in fh:
@@ -105,6 +107,21 @@ def pick(snapshot: str, band, rng: random.Random, n: int, exclude=(), pinned=())
             break
         widen += 5
     return chosen
+
+
+@M.context_cache(maxsize=2)
+def valid_card_ids() -> frozenset[int]:
+    return frozenset(int(r["id"]) for r in M.query("SELECT id FROM card_data"))
+
+
+@M.context_cache(maxsize=2)
+def _valid_skill_ids() -> frozenset[int]:
+    return frozenset(int(r["id"]) for r in M.query("SELECT id FROM skill_data"))
+
+
+@M.context_cache(maxsize=2)
+def _valid_support_ids() -> frozenset[int]:
+    return frozenset(int(r["id"]) for r in M.query("SELECT id FROM support_card_data"))
 
 
 @M.context_cache(maxsize=4096)
@@ -167,10 +184,12 @@ def member_chara(t: dict, idx: int, race_instance_id: int) -> dict:
         "race_cloth_id": TC.dress_for_card(card_id, chara_id), "chara_grade": 0,
         "running_style": style, "nickname_id": 0, "wins": 0, "scenario_id": 1,
         "create_time": "2026-01-01 00:00:00",
-        "skill_array": [{"skill_id": int(s), "level": int(lv)} for s, lv in (m.get("skills") or [])],
+        "skill_array": [{"skill_id": int(s), "level": int(lv)} for s, lv in (m.get("skills") or [])
+                        if int(s) in _valid_skill_ids()],
         "support_card_list": [{"position": d.get("position", i + 1), "support_card_id": d["id"],
                                "exp": d.get("exp", 0), "limit_break_count": d.get("lb", 0)}
-                              for i, d in enumerate(m.get("deck") or [])],
+                              for i, d in enumerate(m.get("deck") or [])
+                              if int(d.get("id") or 0) in _valid_support_ids()],
         "race_result_list": [], "win_saddle_id_array": [], "nickname_id_array": [],
         "factor_info_array": [], "factor_extend_array": [],
         "succession_chara_array": [

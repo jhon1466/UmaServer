@@ -513,7 +513,7 @@ def run_races(jobs: list, max_workers: int = 5) -> list:
     total_skills = sum(
         len(h.get("skill_array") or h.get("skills") or [])
         for j in jobs for h in (j.get("horses") or []) if isinstance(h, dict))
-    if len(jobs) > 1 and total_skills >= _PARALLEL_SKILL_THRESHOLD:
+    if os.name != "nt" and len(jobs) > 1 and total_skills >= _PARALLEL_SKILL_THRESHOLD:
         try:
             from concurrent.futures import ProcessPoolExecutor
             with ProcessPoolExecutor(max_workers=min(max_workers, len(jobs))) as pool:

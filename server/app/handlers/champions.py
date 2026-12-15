@@ -371,7 +371,9 @@ def _simulate(vid, st, team: list[dict], round_id: int, kind: str, race_num: int
                                              "team_member_id": m} for m, c in enumerate(charas, start=1)],
                       "_team": owner["id"] if owner else None})
         for m, c in enumerate(charas, start=1):
-            trained.append(copy.deepcopy(c))
+            tc = copy.deepcopy(c)
+            tc["viewer_id"] = viewer
+            trained.append(tc)
             h = copy.deepcopy(c)
             h.update({"viewer_id": viewer, "trainer_name": name, "npc_type": NPC_TYPE_TRAINER,
                       "team_id": team_id, "team_member_id": m, "motivation": _mood(rng, final)})
@@ -667,7 +669,7 @@ def _snapshot_team(vid, entries, league) -> list[dict] | None:
         if e.get("running_style"):
             c["running_style"] = e["running_style"]
         c["team_member_id"] = e.get("team_member_id") or i + 1
-        c["viewer_id"] = "<redacted>"
+        c["viewer_id"] = social._wire_id(vid)
         team.append(c)
     if len(team) != TEAM_SIZE or len({c["trained_chara_id"] for c in team}) != TEAM_SIZE:
         return None

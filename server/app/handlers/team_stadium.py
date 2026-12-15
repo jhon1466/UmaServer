@@ -1412,6 +1412,29 @@ def _score_horse(i, horse, ri, place, sim, course, mid_leaders, final_leaders,
     return lines, sum(l["score"] for l in lines)
 
 
+def _start_response_copies(viewer_id, st: dict, match: dict) -> dict:
+    sel = match.get("selection_response") or {}
+    if (sel.get("opponent_info_copy") is not None
+            and sel.get("opponent_chara_info_array_latest_copy") is not None):
+        return {
+            "user_team_data_array_copy": copy.deepcopy(sel.get("user_team_data_array_copy") or []),
+            "user_trained_chara_array_copy": copy.deepcopy(sel.get("user_trained_chara_array_copy") or []),
+            "opponent_info_copy": copy.deepcopy(sel["opponent_info_copy"]),
+            "opponent_chara_info_array_latest_copy": copy.deepcopy(sel["opponent_chara_info_array_latest_copy"]),
+        }
+    chosen = match.get("chosen") or {}
+    user_team = match.get("user_team") or st.get("team_data_array") or []
+    my_roster = _index_roster(match.get("user_roster") or list(_roster_by_id(viewer_id).values()))
+    opp_roster = _index_roster(chosen.get("roster") or [])
+    return {
+        "user_team_data_array_copy": _wire_team_data_array(user_team),
+        "user_trained_chara_array_copy": _wire_trained_chara_array(user_team, my_roster),
+        "opponent_info_copy": copy.deepcopy(chosen.get("opponent_info")),
+        "opponent_chara_info_array_latest_copy": _wire_trained_chara_array(
+            [{"trained_chara_id": k} for k in opp_roster], opp_roster),
+    }
+
+
 @registry.endpoint("team_stadium/start")
 def handle_start(payload: dict) -> dict:
     viewer_id = payload["viewer_id"]
@@ -1426,6 +1449,10 @@ def handle_start(payload: dict) -> dict:
     if match.get("start_response"):
         response = copy.deepcopy(match["start_response"])
         response["last_checked_round"] = match.get("last_checked_round", 0)
+        if (response.get("opponent_info_copy") is None
+                or response.get("opponent_chara_info_array_latest_copy") is None
+                or not response.get("user_team_data_array_copy")):
+            response.update(_start_response_copies(viewer_id, st, match))
         return _ok(response)
     if match.get("rounds"):
         return _refuse()
@@ -1636,6 +1663,7 @@ def handle_start(payload: dict) -> dict:
         race_result_array, random.Random(course_rng.randint(0, 2**31 - 1)),
         bool(chosen["opponent_info"].get("winning_reward_guarantee_status")))
     st["consecutive_win_count"] = consecutive
+    copies = _start_response_copies(viewer_id, st, match)
     match["start_response"] = {
         "use_item_id_array": used_item_ids, "rp_info": stamina.rp_info(full_state),
         "race_start_params_array": race_start_params_array, "race_result_array": race_result_array,
@@ -1643,8 +1671,7 @@ def handle_start(payload: dict) -> dict:
         "is_include_unsupported_race": False, "winning_reward_info_array": match["win_boxes"],
         "winning_reward_guarantee_status": chosen["opponent_info"].get("winning_reward_guarantee_status", 0),
         "last_checked_round": match.get("last_checked_round", 0), "support_card_bonus": support_raw,
-        "user_team_data_array_copy": [], "user_trained_chara_array_copy": [],
-        "opponent_info_copy": None, "opponent_chara_info_array_latest_copy": None,
+        **copies,
     }
     state_store.save_state(viewer_id, full_state)
     return _ok(copy.deepcopy(match["start_response"]))

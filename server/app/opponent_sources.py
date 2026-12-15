@@ -227,6 +227,57 @@ def _in(t, band) -> bool:
     return band[0] <= float(t.get("_percentile", 50)) <= band[1]
 
 
+def _filter_valid_cards(rows: tuple) -> tuple:
+    valid = POOL.valid_card_ids()
+    if not valid:
+        return rows
+    return tuple(t for t in rows if len(t.get("members") or []) == 3
+                 and all(int(m.get("card") or 0) in valid for m in t["members"]))
+
+
+def _synthetic_fallback_pool(n_teams: int = 24) -> tuple:
+    cards = sorted(POOL.valid_card_ids())
+    if len(cards) < 3:
+        return ()
+    rng = random.Random(20261215)
+    out = []
+    for idx in range(n_teams):
+        picked = rng.sample(cards, 3)
+        pct = round(100.0 * idx / max(1, n_teams - 1), 1)
+        scale = 0.72 + 0.28 * (pct / 100.0)
+        members = []
+        for cid in picked:
+            stats = [int(round(base * scale)) for base in (1100, 850, 950, 600, 800)]
+            members.append({
+                "card": cid, "chara": cid // 100, "stats": stats,
+                "score": int(11500 + 3500 * (pct / 100.0)),
+                "racingStyle": rng.randint(1, 4), "aptitudes": ["A", "A", "A"],
+                "skills": [], "deck": [], "parents": [],
+            })
+        out.append({"id": f"synth-{idx:03d}", "_pool": "synth:auto", "_percentile": pct,
+                    "owner": {"id": f"synth-{idx:03d}", "names": [f"Trainer {idx + 1:03d}"]},
+                    "members": members})
+    return tuple(out)
+
+
+def _fallback_rows(mode: str, context: dict) -> tuple:
+    for p in sorted(gen_dir().glob("*.jsonl.gz"), reverse=True):
+        rows = _filter_valid_cards(_file_pool(str(p), p.stat().st_mtime_ns))
+        if rows:
+            key = f"gen:{p.name[:-len('.jsonl.gz')]}"
+            for t in rows:
+                t["_pool"] = key
+            return rows
+    for p in sorted(LOH_DIR.glob("heroes_*.jsonl.gz"), reverse=True):
+        rows = _filter_valid_cards(_file_pool(str(p), p.stat().st_mtime_ns))
+        if rows:
+            key = f"loh:{p.name[len('heroes_'):-len('.jsonl.gz')]}"
+            for t in rows:
+                t["_pool"] = key
+            return rows
+    return _synthetic_fallback_pool()
+
+
 def pick(mode: str, band, rng: random.Random, n: int, context: dict, exclude=()) -> list[dict]:
     m = mix(mode)
     lo, hi = float(band[0]), float(band[1])
@@ -243,13 +294,17 @@ def pick(mode: str, band, rng: random.Random, n: int, context: dict, exclude=())
 
     srcs, fallback = [], []
     for s in m["sources"]:
-        rows = teams(s["pool"], context)
+        rows = _filter_valid_cards(teams(s["pool"], context))
         if rows:
             b = s.get("band", "round")
             sb = (0.0, 100.0) if b == "any" else (lo, hi) if b == "round" else (float(b[0]), float(b[1]))
             w = float(s.get("weight", 1))
             (srcs if w > 0 else fallback).append((rows, sb, w or 1.0))
     srcs = srcs or fallback
+    if not srcs:
+        fb = _fallback_rows(mode, context)
+        if fb:
+            srcs = [(fb, (lo, hi), 1.0)]
     if not srcs:
         raise RuntimeError(f"{mode} opponent mix has no usable pool ({[s['pool'] for s in m['sources']]})")
 
