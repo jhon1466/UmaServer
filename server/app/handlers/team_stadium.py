@@ -1192,8 +1192,6 @@ def handle_team_edit(payload: dict) -> dict:
         return _refuse()
 
     full_state = state_store.get_state(viewer_id) or {}
-    if (full_state.get(TEAM_STADIUM_STATE_KEY, {}).get("current_match") or {}).get("chosen"):
-        return _refuse()
     owned = {c.get("trained_chara_id")
              for c in trained_chara._get_or_seed_roster(viewer_id)}
 
@@ -1201,21 +1199,26 @@ def handle_team_edit(payload: dict) -> dict:
     seen_slots = set()
     for slot in team_data_array:
         if not isinstance(slot, dict):
+            log.warning("team_stadium/team_edit refused: non-dict slot %r", slot)
             return _refuse()
         dtype, member = slot.get("distance_type"), slot.get("member_id")
         tcid, style = slot.get("trained_chara_id"), slot.get("running_style")
         if dtype not in _VALID_DISTANCE_TYPES or member not in _VALID_MEMBER_IDS:
+            log.warning("team_stadium/team_edit refused: invalid slot (%r, %r)", dtype, member)
             return _refuse()
         if (dtype, member) in seen_slots:
+            log.warning("team_stadium/team_edit refused: duplicate slot (%r, %r)", dtype, member)
             return _refuse()
         seen_slots.add((dtype, member))
         if tcid:
             if not isinstance(style, int) or style not in _VALID_RUNNING_STYLES:
+                log.warning("team_stadium/team_edit refused: invalid style %r for tcid %r", style, tcid)
                 return _refuse()
             if tcid not in owned:
+                log.warning("team_stadium/team_edit refused: unowned tcid %r", tcid)
                 return _refuse()
-        elif style != 0:
-            return _refuse()
+        else:
+            style = 0
         cleaned.append({"distance_type": dtype, "member_id": member,
                         "trained_chara_id": tcid or 0, "running_style": style})
 
@@ -1232,6 +1235,8 @@ def handle_team_edit(payload: dict) -> dict:
         record = roster.get(slot["trained_chara_id"], {})
         chara_id = bond.chara_id_for_card(record.get("card_id", 0))
         if not chara_id or chara_id in seen_charas:
+            log.warning("team_stadium/team_edit refused: duplicate or invalid chara_id=%r for tcid=%r",
+                        chara_id, slot["trained_chara_id"])
             return _refuse()
         seen_charas.add(chara_id)
     st["team_data_array"] = sorted(by_slot.values(),
