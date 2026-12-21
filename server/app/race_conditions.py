@@ -118,7 +118,7 @@ def _program_slot(program_id: int) -> tuple:
 _VENUE_GROUPS = (10101, 10103, 10104, 10105)
 
 
-@functools.lru_cache(maxsize=None)
+@master_data.context_cache(maxsize=1)
 def _venue_variants() -> dict:
     rows = master_data.query(
         "SELECT id, base_program_id, random_group_id FROM single_mode_program "
@@ -130,16 +130,49 @@ def _venue_variants() -> dict:
     return out
 
 
-def venue_program(chara_info: dict, turn: int, program_id: int) -> int:
+@master_data.context_cache(maxsize=1)
+def _venue_base_slots() -> tuple:
+    rows = master_data.query(
+        "SELECT DISTINCT COALESCE(NULLIF(base_program_id, 0), id) AS base_pid, month, half "
+        "FROM single_mode_program WHERE random_group_id != 0 ORDER BY base_pid") or []
+    return tuple((int(r["base_pid"]), int(r["month"]), int(r["half"])) for r in rows)
+
+
+def venue_group_for_program(program_id: int) -> int | None:
+    pid = int(program_id or 0)
+    for groups in _venue_variants().values():
+        for gid, variant_id in groups.items():
+            if variant_id == pid:
+                return gid
+    return None
+
+
+def venue_program(chara_info: dict, turn: int, program_id: int,
+                  override_group: int | None = None) -> int:
     groups = _venue_variants().get(int(program_id))
     if not groups:
         return program_id
+    if override_group and override_group in groups:
+        return groups[override_group]
     pool = [g for g in _VENUE_GROUPS if g in groups]
     if not pool:
         return program_id
     year = (int(turn or 1) - 1) // 24 + 1
     key = f"{chara_info.get('start_time') or ''}|{chara_info.get('card_id') or 0}|{year}|venue"
     return groups[random.Random(zlib.crc32(key.encode())).choice(pool)]
+
+
+def random_program_array(chara_info: dict | None, override_turn: int | None = None,
+                         override_program_id: int | None = None) -> list:
+    ci = chara_info or {}
+    override_group = venue_group_for_program(override_program_id) if override_program_id else None
+    out = []
+    for year_offset in (24, 48):
+        for base_pid, month, half in _venue_base_slots():
+            turn = year_offset + (month - 1) * 2 + half
+            grp = override_group if (override_turn is not None and int(override_turn) == turn) else None
+            out.append({"turn": turn, "program_id": venue_program(ci, turn, base_pid, override_group=grp)})
+    return out
 
 
 def career_conditions(chara_info: dict | None, program_id: int) -> dict:

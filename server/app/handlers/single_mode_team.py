@@ -1025,8 +1025,8 @@ def _attach_scenario_data_set(viewer_id, response: dict, endpoint: str = "") -> 
         if moved:
             state_store.save_state(viewer_id, full_state)
         if "race_condition_array" in data:
-            data["race_condition_array"] = _build_race_condition_array(
-                ci_turn, served,
+            data["race_condition_array"] = _race_condition_array_for_state(
+                full_state, ci_turn, served,
                 ((full_state.get(STATE_KEY) or {}).get("data") or {}).get("race_history", []))
             smlc = data.get("single_mode_load_common")
             if isinstance(smlc, dict) and "race_condition_array" in smlc:
@@ -1228,10 +1228,22 @@ def _sync_chara_info(viewer_id, endpoint: str, response: dict) -> dict:
 
         _apply_versus(data, full_state, (data.get("chara_info") or {}).get("turn"))
 
-        if "race_condition_array" in data and "chara_info" in data:
-            data["race_condition_array"] = _build_race_condition_array(
-                data["chara_info"], data["chara_info"].get("turn"),
-                persisted_data.get("race_history", []))
+        active_ctx = full_state.get(RACE_CTX_KEY) or {}
+        ci_proj = data.get("chara_info") if isinstance(data.get("chara_info"), dict) else None
+        active_pid = (active_ctx.get("program_id")
+                      if ci_proj and active_ctx.get("turn") == ci_proj.get("turn") else None)
+
+        if "race_condition_array" in data and ci_proj is not None:
+            data["race_condition_array"] = _race_condition_array_for_state(
+                full_state, ci_proj, ci_proj.get("turn"), persisted_data.get("race_history", []))
+
+        if ci_proj is not None:
+            rpa = race_conditions.random_program_array(
+                ci_proj, override_turn=ci_proj.get("turn"), override_program_id=active_pid)
+            for holder in (data, data.get("single_mode_start_common"),
+                           data.get("single_mode_load_common")):
+                if isinstance(holder, dict) and "race_random_program_array" in holder:
+                    holder["race_random_program_array"] = copy.deepcopy(rpa)
 
         if "mission_list" in data:
             data["mission_list"] = missions.career_mission_list(viewer_id, full_state)
@@ -1300,7 +1312,9 @@ def _resume_race_on_load(endpoint: str, data: dict, full_state: dict) -> None:
                  "advancing to career finish instead of replaying",
                  ctx.get("program_id"), ctx.get("turn"))
         return
-    resumable = bool(rsi) and ctx.get("turn") == ci.get("turn")
+    resumable = (bool(rsi) and bool((rsi or {}).get("race_horse_data"))
+                 and ctx.get("turn") == ci.get("turn")
+                 and _race_info_for_program(ctx.get("program_id")) is not None)
     stranded = int(ci.get("playing_state") or 0) in _RACE_PLAYING_STATES
     if not resumable and not stranded:
         return
@@ -1319,7 +1333,8 @@ def _resume_race_on_load(endpoint: str, data: dict, full_state: dict) -> None:
             hci["playing_state"] = 1
             hci["race_program_id"] = 0
     if not resumable:
-        log.info("load: career carried race playing_state with no race context "
+        full_state.pop(RACE_CTX_KEY, None)
+        log.info("load: career carried race playing_state with no valid race context "
                  "to resume (turn %s) -- reset to the training screen",
                  ci.get("turn"))
         return
@@ -1327,8 +1342,8 @@ def _resume_race_on_load(endpoint: str, data: dict, full_state: dict) -> None:
     for holder in holders:
         if holder is smlc or "race_start_info" in holder:
             holder["race_start_info"] = copy.deepcopy(rsi)
-        if ctx.get("race_scenario") and (holder is smlc or "race_scenario" in holder):
-            holder["race_scenario"] = ctx["race_scenario"]
+        if holder is smlc or "race_scenario" in holder:
+            holder["race_scenario"] = ""
         if "unchecked_event_array" in holder:
             holder["unchecked_event_array"] = []
     log.info("load: resuming in-flight race program %s (turn %s) instead of "
@@ -2188,7 +2203,26 @@ def _debut_retry_race(chara_info: dict, turn) -> dict | None:
     return _race_info_for_program(pick)
 
 
-def _build_race_condition_array(chara_info: dict, turn, race_history=()) -> list:
+def _race_condition_array_for_state(full_state: dict, chara_info: dict, turn,
+                                    race_history=()) -> list:
+    ctx = (full_state or {}).get(RACE_CTX_KEY) or {}
+    active_pid = ctx.get("program_id") if ctx.get("turn") == turn else None
+    conds = _build_race_condition_array(
+        chara_info, turn, race_history, override_program_id=active_pid)
+    if active_pid and not any(r.get("program_id") == active_pid for r in conds):
+        entry = _race_condition_entry(active_pid, chara_info)
+        active_rsi = ctx.get("race_start_info")
+        if isinstance(active_rsi, dict):
+            if active_rsi.get("weather"):
+                entry["weather"] = active_rsi["weather"]
+            if active_rsi.get("ground_condition"):
+                entry["ground_condition"] = active_rsi["ground_condition"]
+        conds.append(entry)
+    return conds
+
+
+def _build_race_condition_array(chara_info: dict, turn, race_history=(),
+                                override_program_id: int | None = None) -> list:
     route_ids = tuple(chara_info.get("route_race_id_array") or ())
     forced_turns = _forced_race_turns(route_ids)
     if turn is None:
@@ -2220,7 +2254,10 @@ def _build_race_condition_array(chara_info: dict, turn, race_history=()) -> list
         f"AND race_permission IN {_year_permissions(turn)} "
         "AND (base_program_id=0 OR race_permission=8)",
         (trow["month"], trow["half"], fans))
-    ids = [race_conditions.venue_program(chara_info, turn, r["id"]) for r in rows]
+    override_group = (race_conditions.venue_group_for_program(override_program_id)
+                      if override_program_id else None)
+    ids = [race_conditions.venue_program(chara_info, turn, r["id"], override_group=override_group)
+           for r in rows]
     debuts = _debut_program_ids()
     if any(i in debuts for i in ids):
         own = _route_debut_program(route_ids)
