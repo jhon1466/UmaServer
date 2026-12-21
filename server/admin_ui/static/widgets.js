@@ -177,11 +177,15 @@ export function selectionBar(n, shown, total) {
 // ------------------------------------------------------------ files
 export function download(name, data) {
   const blob = new Blob([typeof data === "string" ? data : JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
+  a.href = url;
   a.download = name;
+  a.style.display = "none";
+  document.body.appendChild(a);
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 export function pickFile(accept = ".json,application/json") {
@@ -189,13 +193,27 @@ export function pickFile(accept = ".json,application/json") {
     const inp = document.createElement("input");
     inp.type = "file";
     inp.accept = accept;
-    inp.onchange = () => {
-      const f = inp.files[0];
-      if (!f) return resolve(null);
-      const r = new FileReader();
-      r.onload = () => resolve({ name: f.name, text: String(r.result) });
-      r.readAsText(f);
+    inp.style.position = "fixed";
+    inp.style.left = "-9999px";
+    inp.style.top = "-9999px";
+    inp.style.opacity = "0";
+    document.body.appendChild(inp);
+    let done = false;
+    const finish = (val) => {
+      if (done) return;
+      done = true;
+      inp.remove();
+      resolve(val);
     };
+    inp.addEventListener("change", () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return finish(null);
+      const r = new FileReader();
+      r.onload = () => finish({ name: f.name, text: String(r.result) });
+      r.onerror = () => finish(null);
+      r.readAsText(f);
+    });
+    inp.addEventListener("cancel", () => finish(null));
     inp.click();
   });
 }
