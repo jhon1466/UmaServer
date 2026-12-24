@@ -278,6 +278,21 @@ def _card_dress_data():
     return _card_dress_cache
 
 
+_race_dress_by_card_rarity_cache: dict | None = None
+
+
+def _race_dress_by_card_rarity() -> dict:
+    global _race_dress_by_card_rarity_cache
+    if _race_dress_by_card_rarity_cache is None:
+        rows = master_data.query(
+            "SELECT card_id, rarity, race_dress_id FROM card_rarity_data")
+        _race_dress_by_card_rarity_cache = {
+            (int(r["card_id"]), int(r["rarity"])): int(r["race_dress_id"])
+            for r in rows if r["race_dress_id"] is not None
+        }
+    return _race_dress_by_card_rarity_cache
+
+
 def _race_dress_by_card() -> dict:
     global _race_dress_by_card_cache
     if _race_dress_by_card_cache is None:
@@ -289,7 +304,11 @@ def _race_dress_by_card() -> dict:
     return _race_dress_by_card_cache
 
 
-def dress_for_card(card_id: int, chara_id: int = 0) -> int:
+def dress_for_card(card_id: int, chara_id: int = 0, rarity: int | None = None) -> int:
+    if card_id and rarity:
+        by_rarity = _race_dress_by_card_rarity().get((int(card_id), int(rarity)))
+        if by_rarity is not None:
+            return by_rarity
     authoritative = _race_dress_by_card().get(card_id)
     if authoritative is not None:
         return authoritative
@@ -766,7 +785,8 @@ def build_trained_chara_from_career(viewer_id, career_state: dict, start_chara: 
         "is_saved": 1,
         "is_locked": 0,
         "talent_level": chara_info.get("talent_level") or 1,
-        "race_cloth_id": dress_for_card(chara_info.get("card_id"), chara_info.get("chara_id", 0)),
+        "race_cloth_id": dress_for_card(chara_info.get("card_id"), chara_info.get("chara_id", 0),
+                                        rarity=chara_info.get("rarity")),
         "chara_grade": _chara_grade_for(fans),
         "running_style": chara_info.get("race_running_style") or 1,
         "nickname_id": 0,

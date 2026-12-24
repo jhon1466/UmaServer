@@ -491,7 +491,7 @@ def _need_run(payload):
     for team in ((st.get("cur") or {}).get("team"), (st.get("final") or {}).get("team"),
                  (st.get("reg_team") or {}).get("team")):
         for c in team or []:
-            c["race_cloth_id"] = trained_chara.dress_for_card(c["card_id"], c.get("chara_id") or c["card_id"] // 100)
+            c["race_cloth_id"] = trained_chara.dress_for_card(c["card_id"], c.get("chara_id") or c["card_id"] // 100, rarity=c.get("rarity"))
     stage = _stage(run)
     _tally(st, stage)
     return run, full, st, None
@@ -665,7 +665,7 @@ def _snapshot_team(vid, entries, league) -> list[dict] | None:
         if league == LEAGUE_OPEN and (base.get("rank") or 1) > OPEN_LEAGUE_RANK_MAX:
             return None
         c = copy.deepcopy(base)
-        c["race_cloth_id"] = trained_chara.dress_for_card(c["card_id"], c.get("chara_id") or c["card_id"] // 100)
+        c["race_cloth_id"] = trained_chara.dress_for_card(c["card_id"], c.get("chara_id") or c["card_id"] // 100, rarity=c.get("rarity"))
         if e.get("running_style"):
             c["running_style"] = e["running_style"]
         c["team_member_id"] = e.get("team_member_id") or i + 1

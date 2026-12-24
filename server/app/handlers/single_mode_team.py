@@ -1520,7 +1520,8 @@ def _patch_player_horse(race_start_info: dict, chara_info: dict,
     if card_id:
         h["card_id"] = card_id
         h["chara_id"] = card_id // 100
-        h["race_dress_id"] = trained_chara.dress_for_card(card_id, card_id // 100)
+        h["race_dress_id"] = trained_chara.dress_for_card(
+            card_id, card_id // 100, rarity=chara_info.get("rarity"))
     h["rarity"] = chara_info.get("rarity", h.get("rarity"))
     h["talent_level"] = chara_info.get("talent_level", h.get("talent_level"))
     h["skill_array"] = copy.deepcopy(chara_info.get("skill_array", []))
