@@ -1248,8 +1248,8 @@ def handle_team_edit(payload: dict) -> dict:
     st["evaluation_peak"] = max(st.get("evaluation_peak") or 0, st["team_evaluation_point"])
 
     before_row, after_row = _rank_for(old_ep), _rank_for(st["team_evaluation_point"])
-    before_rank = before_row["id"] if before_row else 0
-    after_rank = after_row["id"] if after_row else 0
+    before_rank = before_row["id"] if before_row else 1
+    after_rank = after_row["id"] if after_row else 1
     rewards = _grant_rank_rewards(full_state, st)
     state_store.save_state(viewer_id, full_state)
     return _ok({"before_rank": before_rank, "after_rank": after_rank, "reward_info_array": rewards})
