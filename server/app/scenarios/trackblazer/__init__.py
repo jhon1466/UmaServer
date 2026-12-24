@@ -190,13 +190,54 @@ class Trackblazer(Scenario):
         from ...handlers import single_mode_team as smt, trained_chara
         full_state = smt.state_store.get_state(viewer_id) or {}
         turn = int((chara_info or {}).get("turn") or 0)
-        rival_charas = impl.rival_charas_for_program(full_state, program_id, turn)
-        if not rival_charas:
-            return None
         player_chara = int((chara_info or {}).get("card_id") or 0) // 100
         rules = smt._field_rules(program_id, turn)
         rng = smt._field_rng(chara_info, program_id, "tb_rival")
         uma_pool = trained_chara._UMA_DATA
+
+        if turn in impl.CLIMAX_TURNS or 2301 <= int(program_id) <= 2541:
+            had_npcs = bool((impl.state(full_state).get("climax") or {}).get("npcs"))
+            climax_npcs = impl.ensure_climax_field(full_state, chara_info or {})
+            if not had_npcs and climax_npcs:
+                smt.state_store.save_state(viewer_id, full_state)
+            out, placed = [], set()
+            for entry in climax_npcs:
+                cid = int(entry.get("chara_id") or 0)
+                if not cid or cid == player_chara or cid in placed or len(out) >= count:
+                    continue
+                raw = master_data.query_one(
+                    "SELECT * FROM single_mode_npc WHERE id=?", (int(entry.get("npc_id") or 0),))
+                if raw is None:
+                    raw = master_data.query_one(
+                        "SELECT * FROM single_mode_npc WHERE id=?", (cid * 1000 + 900,))
+                if raw is None:
+                    continue
+                npc = dict(raw)
+                npc["rival_chara_id"] = cid
+                uma = smt._uma_for_chara(uma_pool, npc)
+                opp = (smt._mob_opponent_from_npc(npc, uma, len(out)) if uma is not None
+                       else smt._npc_only_rival(npc, out_index=len(out)))
+                if opp is None:
+                    continue
+                opp = smt._apply_field_rules(opp, npc, rules, rng, trim_skills=False)
+                for src_k, dst_k in (("speed", "speed"), ("stamina", "stamina"),
+                                     ("power", "power"), ("guts", "guts"), ("wiz", "wiz")):
+                    if entry.get(src_k):
+                        opp[dst_k] = int(entry[src_k])
+                if entry.get("dress_id"):
+                    opp["race_dress_id"] = int(entry["dress_id"])
+                out.append(opp)
+                placed.add(cid)
+            if out:
+                if len(out) < count:
+                    out += smt._mob_opponents(
+                        chara_info, count - len(out), exclude_charas=placed,
+                        program_id=program_id, named_taken=len(out))
+                return out[:count]
+
+        rival_charas = impl.rival_charas_for_program(full_state, program_id, turn)
+        if not rival_charas:
+            return None
         out, placed = [], set()
         for cid in rival_charas:
             if cid == player_chara or cid in placed or len(out) >= count:
