@@ -356,6 +356,7 @@ def reset_game_login_for_new_server(region: str, persistent: Path) -> None:
 
 
 HACHIMI_RELEASE_URL = "https://github.com/kairusds/Hachimi-Edge/releases/latest/download/hachimi.dll"
+HACHIMI_LATEST_API = "https://api.github.com/repos/kairusds/Hachimi-Edge/releases/latest"
 
 
 def ensure_redirect_plugin(cargo: str | None = None) -> Path | None:
@@ -430,19 +431,56 @@ def setup_hachimi_redirect(region: str, info: dict, game: Path, enabled: bool = 
 
     # 1. On Steam (Windows), Hachimi Edge is cri_mana_vpx.dll in the game root folder
     hachimi_loader = game / "cri_mana_vpx.dll"
-    if not hachimi_loader.exists():
-        say("  Hachimi Edge loader not found in game folder.")
-        say(f"  Downloading latest Hachimi Edge from {HACHIMI_RELEASE_URL} ...")
+    ver_marker = game / "hachimi" / ".hachimi_edge_version"
+    latest_tag: str | None = None
+    download_url = HACHIMI_RELEASE_URL
+    try:
+        api_req = urllib.request.Request(
+            HACHIMI_LATEST_API,
+            headers={"User-Agent": "UmaPS-Launcher", "Accept": "application/vnd.github+json"},
+        )
+        with urllib.request.urlopen(api_req, timeout=8) as resp:
+            rel = json.loads(resp.read().decode("utf-8"))
+            latest_tag = str(rel.get("tag_name") or "").strip() or None
+            for asset in rel.get("assets") or []:
+                if str(asset.get("name") or "").lower() == "hachimi.dll" and asset.get("browser_download_url"):
+                    download_url = str(asset["browser_download_url"])
+                    break
+    except Exception:
+        pass
+
+    installed_tag = None
+    if ver_marker.is_file():
         try:
-            req = urllib.request.Request(HACHIMI_RELEASE_URL, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req) as resp, open(hachimi_loader, "wb") as f:
-                f.write(resp.read())
-            say(f"  installed Hachimi Edge -> {hachimi_loader.name}")
+            installed_tag = ver_marker.read_text(encoding="utf-8").strip() or None
+        except OSError:
+            pass
+
+    needs_download = (not hachimi_loader.exists()) or (
+        latest_tag is not None and installed_tag != latest_tag
+    )
+    if needs_download:
+        action = "Updating" if hachimi_loader.exists() else "Downloading"
+        tag_note = f" ({latest_tag})" if latest_tag else ""
+        say(f"  {action} Hachimi Edge{tag_note} from {download_url} ...")
+        try:
+            req = urllib.request.Request(download_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = resp.read()
+            tmp = hachimi_loader.with_suffix(".dll.tmp")
+            tmp.write_bytes(data)
+            tmp.replace(hachimi_loader)
+            if latest_tag:
+                ver_marker.parent.mkdir(parents=True, exist_ok=True)
+                ver_marker.write_text(latest_tag, encoding="utf-8")
+            say(f"  installed Hachimi Edge{tag_note} -> {hachimi_loader.name}")
         except Exception as e:
-            say(f"  warning: could not download Hachimi Edge automatically ({e}).")
-            say("  You can manually download hachimi.dll from Hachimi-Edge releases and save as cri_mana_vpx.dll in the game folder.")
+            say(f"  warning: could not download/update Hachimi Edge automatically ({e}).")
+            if not hachimi_loader.exists():
+                say("  You can manually download hachimi.dll from Hachimi-Edge releases and save as cri_mana_vpx.dll in the game folder.")
     else:
-        say(f"  Hachimi Edge ({hachimi_loader.name}): present")
+        tag_note = f" ({installed_tag})" if installed_tag else ""
+        say(f"  Hachimi Edge ({hachimi_loader.name}){tag_note}: up to date")
 
     # 2. Ensure game/hachimi folder exists
     hachimi_dir = game / "hachimi"
