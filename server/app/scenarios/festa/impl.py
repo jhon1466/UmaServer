@@ -6,11 +6,25 @@ from . import formula as F, master as M
 
 SCENARIO_ID = 15
 STATE_KEY = 'festa'
+AUTO_STATE_KEY = 'festa_auto'
 CAMP_PERIODS = ((13,16),(37,40),(61,64))
 
 
 class Refused(ValueError):
     pass
+
+
+def _default_auto():
+    return {'auto_call_preset_id': 0, 'preset_array': [
+        {'preset_id': i, 'name': f'教えセット{i}', 'advice_info_array': [],
+         'auto_setting_attach_advice_info_array': []} for i in range(1, 4)]}
+
+
+def auto_state(full_state):
+    if not isinstance(full_state.get(AUTO_STATE_KEY), dict):
+        legacy = (full_state.get(STATE_KEY) or {}).get('auto')
+        full_state[AUTO_STATE_KEY] = copy.deepcopy(legacy) if isinstance(legacy, dict) else _default_auto()
+    return full_state[AUTO_STATE_KEY]
 
 
 def state(full_state):
@@ -22,10 +36,7 @@ def state(full_state):
             'advices': [], 'roles': {}, 'results': [], 'preview': {},
             'hold_turn': 0, 'step': 1, 'phase': 0, 'flags': {}, 'gauge_due': None,
             'camp_extensions': {},
-            'seed': random.randrange(1 << 63), 'link_steps': {}, 'fusion_preview': None,
-            'auto': {'auto_call_preset_id': 0, 'preset_array': [
-                {'preset_id': i, 'name': f'教えセット{i}', 'advice_info_array': [],
-                 'auto_setting_attach_advice_info_array': []} for i in range(1,4)]}}
+            'seed': random.randrange(1 << 63), 'link_steps': {}, 'fusion_preview': None}
     return full_state[STATE_KEY]
 
 
@@ -131,7 +142,7 @@ def dataset(full_state, ci, full=True):
               'act_info_array':copy.deepcopy(st['acts']), 'check_point_result_array':copy.deepcopy(st['results']),
               'command_gain_act_gauge_array':None,
               'not_up_parameter_info':copy.deepcopy(st['flags'].get('not_up') or empty_not_up()),
-              'auto_setting_info':copy.deepcopy(st['auto'])}
+              'auto_setting_info':copy.deepcopy(auto_state(full_state))}
     for act in result['act_info_array']:
         act['act_training_state'] = 2 if camp_remaining(st,ci) else int(act['act_gauge'] >= 5 or turn(ci)>=73)
     if full:

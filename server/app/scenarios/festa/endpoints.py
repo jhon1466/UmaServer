@@ -113,7 +113,7 @@ def handle_festa_live(payload):
 def handle_auto(payload,kind):
     got=career(payload)
     if got is None:return refuse()
-    viewer,full,_saved,_ci=got;auto=impl.state(full)['auto']
+    viewer,full,_saved,_ci=got;auto=impl.auto_state(full)
     if kind=='call':
         pid=payload.get('auto_call_preset_id')
         if not isinstance(pid,int) or pid not in range(4):return refuse()
